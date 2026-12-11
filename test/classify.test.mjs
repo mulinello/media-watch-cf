@@ -1,0 +1,109 @@
+// 判定規則回歸測試。2026-12-11 起，還原測試報告第六節的已知誤判改為「已修正」並鎖住。
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import SIGNALS from '../config/signals.json' with { type: 'json' };
+import CLIENTS from '../config/clients.json' with { type: 'json' };
+import AUTHORS from '../config/authors.json' with { type: 'json' };
+import { classify, termIn, matchClients, gate, inWindow, idOf, shouldKeep } from '../src/core/classify.js';
+
+const ctx = { signals: SIGNALS, clients: CLIENTS, authors: { ...AUTHORS, journalist: ['王小明', '程倚華', '林宏達'], auto: ['張自動'] } };
+const C = (o) => classify({ source: 'bt', url: 'https://x/a', title: '', summary: '', authorProvided: true, ...o }, ctx);
+
+test('官方徽章直接 100 分', () => {
+  const r = C({ title: '一般標題', author: '王小明', badge: '天下徽章：贊助' });
+  assert.equal(r.verdict, 'sponsored');
+  assert.equal(r.score, 100);
+});
+
+test('作者在廣編名冊（包含比對）', () => {
+  assert.equal(C({ title: '綠色金融新局', author: '今周刊整合傳播企劃製作' }).verdict, 'sponsored');
+});
+
+test('作者掛品牌名', () => {
+  for (const a of ['富邦產險', '玉山銀行', '臺灣企銀', 'Powered by 野村投信', 'Powered by 安聯投信', '廣編企劃']) assert.equal(C({ title: '普通標題', author: a }).verdict, 'sponsored', a);
+});
+
+test('轉載來源不算廣編，鉅亨網、民視已補進排除清單', () => {
+  for (const a of ['中央社', '經濟日報', '鉅亨網編譯羅昀玫', '民視新聞網 財經中心綜合報導']) assert.equal(C({ title: '美股收盤', author: a }).verdict, 'editorial', a);
+});
+
+test('媒體自家單位與「整理」署名歸為一般報導', () => {
+  for (const a of ['今周文化事業', '數位內容部', '國際中心', '陳小華 整理']) assert.equal(C({ title: '普通', author: a }).verdict, 'editorial', a);
+});
+
+test('多人頓號共同署名 → 疑似', () => {
+  assert.equal(C({ title: '普通', author: '陳一、林二、張三' }).verdict, 'suspect');
+});
+
+test('5 字以上純中文作者視為機構（疑似）', () => {
+  assert.equal(C({ title: '普通', author: '遲早要退休' }).verdict, 'suspect');
+});
+
+test('已確認記者與自動歸類記者 → 一般', () => {
+  assert.equal(C({ title: '央行理監事會', author: '王小明' }).verdict, 'editorial');
+  const r = C({ title: '央行理監事會', author: '張自動' });
+  assert.equal(r.verdict, 'editorial');
+  assert.match(r.reasons.join(), /自動歸為記者/);
+});
+
+test('不認識的作者 → 疑似並列入待判定', () => {
+  const r = C({ title: '普通', author: '李四' });
+  assert.equal(r.verdict, 'suspect');
+  assert.equal(r.pendingAuthor, '李四');
+});
+
+test('風傳媒作者有站內作者頁 → 一般，不進待判定', () => {
+  const r = C({ source: 'storm', title: '普通', author: '李四', authorUrl: 'https://www.storm.mg/author/12345' });
+  assert.equal(r.verdict, 'editorial');
+  assert.equal(r.pendingAuthor, null);
+});
+
+test('高層專訪：職稱＋線索詞', () => {
+  assert.equal(C({ title: '專訪台達電董事長：AI 電源的下一步', author: '王小明' }).verdict, 'exec');
+});
+
+test('英文客戶名整詞比對', () => {
+  assert.equal(termIn('補充 Omega-3 的好處', 'Omega'), false);
+  assert.equal(termIn('OMEGA 新錶', 'Omega'), true);
+  assert.equal(termIn('SOLVE problems', 'LV'), false);
+  assert.equal(termIn('LV 與 Dior', 'LV'), true, '快取的 RegExp 重複使用仍正確');
+});
+
+test('strict 產業：品牌只在摘要出現一次不算', () => {
+  const m = matchClients({ title: '年終送禮指南', summary: '今年熱門品牌包括卡地亞' }, ctx.clients);
+  assert.ok(!m.industries.includes('精品鐘錶'));
+});
+
+test('已修正：短客戶名不再誤觸（華南地區、陽明交大、微風徐徐、長榮大學）', () => {
+  for (const t of ['華南地區暴雨成災', '陽明交大研究團隊發表新藥', '秋天微風徐徐的午後', '長榮大學招生']) {
+    assert.deepEqual(matchClients({ title: t, summary: '' }, ctx.clients).clients, [], t);
+  }
+  assert.ok(matchClients({ title: '華南金控發表永續報告', summary: '' }, ctx.clients).clients.length);
+});
+
+test('已修正：「品牌提供」是圖片來源，不判確定廣編', () => {
+  assert.equal(C({ title: '冬季旅遊新選擇', summary: '（圖片來源：品牌提供）今年冬天', author: '王小明' }).verdict, 'editorial');
+});
+
+test('已修正：商周 /indep/ 不再當廣編專區（pipeline 把 bw 的 zone 設為 false）', () => {
+  assert.equal(C({ source: 'bw', title: '付4千元吃一頓自助餐，你肯嗎？', author: '程倚華', zone: false }).verdict, 'editorial');
+});
+
+test('閘門與視窗', () => {
+  assert.ok(gate({ url: 'https://a/b.jpg', title: 'x' }));
+  assert.ok(gate({ url: 'https://a/b', title: ' ' }));
+  assert.equal(gate({ url: 'https://a/b', title: 'ok' }), null);
+  const now = Date.parse('2026-12-10T00:00:00Z');
+  assert.equal(inWindow('2026-12-01', 30, now), true);
+  assert.equal(inWindow('2026-10-01', 30, now), false);
+  assert.equal(inWindow(null, 30, now), true);
+});
+
+test('idOf 去掉追蹤參數', () => {
+  assert.equal(idOf('https://www.storm.mg/article/123/?utm_source=x#a'), 'www.storm.mg/article/123');
+});
+
+test('一般報導只在指定產業保留', () => {
+  assert.equal(shouldKeep({ verdict: 'editorial', industries: ['能源'] }, { keepEditorialIndustries: ['能源'] }), true);
+  assert.equal(shouldKeep({ verdict: 'editorial', industries: ['金融'] }, { keepEditorialIndustries: ['能源'] }), false);
+});

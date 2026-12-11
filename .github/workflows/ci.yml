@@ -1,0 +1,28 @@
+name: 代碼檢核
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+      - run: npm test
+      - name: 檢查打包（不部署）
+        run: npx wrangler deploy --dry-run --outdir .wrangler/dry
+        env:
+          WRANGLER_SEND_METRICS: 'false'
+      - name: 端到端模擬（假網站＋本機 D1 與佇列）
+        run: npm run e2e
+        env:
+          WRANGLER_SEND_METRICS: 'false'
+      - name: 套件漏洞檢查
+        run: npm audit --omit=dev --audit-level=high

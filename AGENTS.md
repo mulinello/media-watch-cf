@@ -1,0 +1,53 @@
+# 給接手的 AI 助理與工程師
+
+這份是競媒廣編雷達 Cloudflare 版的工作說明。Claude、Codex、Cursor 或其他工具接手時，先讀這份，不必讀整個 repo。
+
+## 這個系統做什麼
+
+每天 09:00（台北）掃描五家競爭媒體（風傳媒、今周刊、商業周刊、天下雜誌、財訊）新出現的文章，判定是否為廣編稿，結果存在 D1，12:00 推 LINE 日報。儀表板在同一個 Worker 上，用來看結果、歸類作者、維護客戶名單。
+
+## 架構
+
+```
+cron 01:00 UTC ─► 佇列 discover（每家一則）─► sources/*.discover() 找新網址
+                                           └► 已在 D1 的略過，其餘切塊送 fetch
+佇列 fetch ─► sources/*.fetch() 只讀到作者欄就斷線 ─► classify() ─► D1 articles
+cron 04:00 UTC ─► report.finalize()：自動歸類常見作者、清過期資料、日報、LINE
+HTTP /api/* ─► auth.js（Cloudflare Access 或 ADMIN_TOKEN）─► index.js 路由
+```
+
+| 檔案 | 內容 |
+|---|---|
+| `src/core/classify.js` | 判定規則，純函式，改規則只動這裡和 `config/signals.json` |
+| `src/core/parse.js` | HTML、JSON-LD、sitemap 解析 |
+| `src/sources/index.js` | 五家抓取策略；新增媒體在這裡加物件，並把網域加進 `allowedHosts` |
+| `src/net/http.js` | 對外請求：白名單、robots.txt、同站間隔、串流截斷、被擋即停 |
+| `src/net/browser.js` | Browser Run，只用在 SPA 頁面，每日秒數有上限 |
+| `src/pipeline.js` | 佇列流程與設定覆寫（D1 `state.settings` 可蓋過 `config/settings.json`） |
+| `src/db.js` | D1 存取，全部參數綁定 |
+| `src/auth.js`、`src/validate.js` | 存取控制與輸入驗證 |
+| `public/` | 儀表板（純 JS，無框架） |
+
+## 必守規則
+
+1. 免費方案限制：每次執行 50 個外部請求、10 ms CPU。任何新功能都要經過佇列切塊，不可在一次執行裡迴圈抓整站。
+2. 不偽裝、不繞過防護：不冒充 Googlebot 或 facebookexternalhit，不用代理 IP 輪替，不解驗證碼。遇到 403、429、挑戰頁就停止該來源當天的抓取。
+3. 遵守 robots.txt。天下禁止 `/search`，所以不做站內搜尋。
+4. 所有寫入儀表板的外來文字用 `textContent`，不可用 `innerHTML`。
+5. 改判定規則要同步加測試到 `test/classify.test.mjs`；改到「開頁才拿得到的欄位」時，既有資料需要重判（作者歸類 API 會自動重判該作者）。
+6. 不把 `config/clients.json`、D1 匯出檔或 `/api/data` 整包讀進 AI 對話。要了解現況，呼叫 `GET /api/summary`（50 行以內純文字）。
+
+## 指令
+
+```bash
+npm ci
+npm test          # 單元測試
+npm run lint      # ESLint
+npm run e2e       # 本機端到端：假網站＋本機 D1、佇列、cron
+npm run check     # lint＋test＋打包檢查
+npm run deploy    # 部署（Workers Builds 用這個）
+```
+
+## 尚未在正式網站驗證的假設
+
+見 `docs/評估與待驗證.md` 第四節。改這些部分前先看正式環境的 `/api/runs` 紀錄。

@@ -1,0 +1,1787 @@
+{
+  "industries": [
+    {
+      "name": "金融",
+      "strict": false,
+      "topics": [],
+      "clients": [
+        {
+          "name": "國泰",
+          "aliases": [
+            "國泰金",
+            "國泰世華",
+            "國泰產險",
+            "國泰投信"
+          ]
+        },
+        {
+          "name": "富邦",
+          "aliases": [
+            "富邦金",
+            "台北富邦",
+            "富邦產險"
+          ]
+        },
+        {
+          "name": "中信",
+          "aliases": [
+            "中信金",
+            "中國信託",
+            "中信銀"
+          ]
+        },
+        {
+          "name": "玉山銀行",
+          "aliases": [
+            "玉山金",
+            "玉山金控"
+          ]
+        },
+        {
+          "name": "台新",
+          "aliases": [
+            "台新金",
+            "台新銀行"
+          ]
+        },
+        {
+          "name": "新光",
+          "aliases": [
+            "新光金",
+            "台新新光金"
+          ]
+        },
+        {
+          "name": "元大",
+          "aliases": [
+            "元大金",
+            "元大證券",
+            "元大投信"
+          ]
+        },
+        {
+          "name": "永豐",
+          "aliases": [
+            "永豐金",
+            "永豐銀行"
+          ]
+        },
+        {
+          "name": "第一金",
+          "aliases": [
+            "第一銀行",
+            "一銀"
+          ]
+        },
+        {
+          "name": "兆豐",
+          "aliases": [
+            "兆豐金",
+            "兆豐銀行"
+          ]
+        },
+        {
+          "name": "華南金",
+          "aliases": [
+            "華南金控",
+            "華南銀行"
+          ]
+        },
+        {
+          "name": "合庫",
+          "aliases": [
+            "合作金庫",
+            "合庫金"
+          ]
+        },
+        {
+          "name": "安聯",
+          "aliases": []
+        },
+        {
+          "name": "凱基",
+          "aliases": [
+            "凱基金",
+            "凱基證券"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "人壽",
+      "strict": false,
+      "topics": [
+        "壽險",
+        "保險業",
+        "保單"
+      ],
+      "clients": [
+        {
+          "name": "國泰人壽",
+          "aliases": []
+        },
+        {
+          "name": "富邦人壽",
+          "aliases": []
+        },
+        {
+          "name": "南山人壽",
+          "aliases": []
+        },
+        {
+          "name": "新光人壽",
+          "aliases": []
+        },
+        {
+          "name": "台灣人壽",
+          "aliases": []
+        },
+        {
+          "name": "玉山人壽",
+          "aliases": [
+            "三商美邦人壽",
+            "三商美邦"
+          ]
+        },
+        {
+          "name": "凱基人壽",
+          "aliases": []
+        },
+        {
+          "name": "安聯人壽",
+          "aliases": []
+        },
+        {
+          "name": "全球人壽",
+          "aliases": []
+        },
+        {
+          "name": "遠雄人壽",
+          "aliases": []
+        },
+        {
+          "name": "元大人壽",
+          "aliases": []
+        },
+        {
+          "name": "第一金人壽",
+          "aliases": []
+        },
+        {
+          "name": "合庫人壽",
+          "aliases": []
+        },
+        {
+          "name": "保誠人壽",
+          "aliases": []
+        },
+        {
+          "name": "安達人壽",
+          "aliases": []
+        },
+        {
+          "name": "法國巴黎人壽",
+          "aliases": []
+        },
+        {
+          "name": "宏泰人壽",
+          "aliases": []
+        }
+      ]
+    },
+    {
+      "name": "精品鐘錶",
+      "strict": true,
+      "topics": [],
+      "clients": [
+        {
+          "name": "勞力士",
+          "aliases": [
+            "Rolex"
+          ]
+        },
+        {
+          "name": "百達翡麗",
+          "aliases": [
+            "Patek Philippe"
+          ]
+        },
+        {
+          "name": "萬國",
+          "aliases": [
+            "IWC",
+            "萬國錶"
+          ]
+        },
+        {
+          "name": "歐米茄",
+          "aliases": [
+            "Omega",
+            "OMEGA"
+          ]
+        },
+        {
+          "name": "卡地亞",
+          "aliases": [
+            "Cartier"
+          ]
+        },
+        {
+          "name": "積家",
+          "aliases": [
+            "Jaeger-LeCoultre"
+          ]
+        },
+        {
+          "name": "江詩丹頓",
+          "aliases": [
+            "Vacheron Constantin"
+          ]
+        },
+        {
+          "name": "愛彼",
+          "aliases": [
+            "Audemars Piguet"
+          ]
+        },
+        {
+          "name": "寶格麗",
+          "aliases": [
+            "Bulgari",
+            "BVLGARI"
+          ]
+        },
+        {
+          "name": "沛納海",
+          "aliases": [
+            "Panerai"
+          ]
+        },
+        {
+          "name": "浪琴",
+          "aliases": [
+            "Longines"
+          ]
+        },
+        {
+          "name": "帝舵",
+          "aliases": [
+            "Tudor"
+          ]
+        },
+        {
+          "name": "LVMH",
+          "aliases": [
+            "路易威登",
+            "Louis Vuitton",
+            "LV"
+          ]
+        },
+        {
+          "name": "歷峰",
+          "aliases": [
+            "Richemont"
+          ]
+        },
+        {
+          "name": "朗格",
+          "aliases": [
+            "A. Lange & Söhne",
+            "A. Lange"
+          ]
+        },
+        {
+          "name": "寶璣",
+          "aliases": [
+            "Breguet"
+          ]
+        },
+        {
+          "name": "寶珀",
+          "aliases": [
+            "Blancpain"
+          ]
+        },
+        {
+          "name": "芝柏",
+          "aliases": [
+            "Girard-Perregaux"
+          ]
+        },
+        {
+          "name": "雅典錶",
+          "aliases": [
+            "Ulysse Nardin"
+          ]
+        },
+        {
+          "name": "格拉蘇蒂",
+          "aliases": [
+            "Glashütte Original"
+          ]
+        },
+        {
+          "name": "Richard Mille",
+          "aliases": [
+            "理查米爾"
+          ]
+        },
+        {
+          "name": "F.P. Journe",
+          "aliases": []
+        },
+        {
+          "name": "H. Moser",
+          "aliases": [
+            "亨利慕時"
+          ]
+        },
+        {
+          "name": "MB&F",
+          "aliases": []
+        },
+        {
+          "name": "Urwerk",
+          "aliases": []
+        },
+        {
+          "name": "De Bethune",
+          "aliases": []
+        },
+        {
+          "name": "Greubel Forsey",
+          "aliases": []
+        },
+        {
+          "name": "Laurent Ferrier",
+          "aliases": []
+        },
+        {
+          "name": "Piaget",
+          "aliases": [
+            "伯爵錶",
+            "伯爵珠寶"
+          ]
+        },
+        {
+          "name": "Franck Muller",
+          "aliases": [
+            "法蘭克穆勒"
+          ]
+        },
+        {
+          "name": "Roger Dubuis",
+          "aliases": [
+            "羅杰杜彼"
+          ]
+        },
+        {
+          "name": "Parmigiani",
+          "aliases": [
+            "帕瑪強尼"
+          ]
+        },
+        {
+          "name": "Jaquet Droz",
+          "aliases": [
+            "雅克德羅"
+          ]
+        },
+        {
+          "name": "Bovet",
+          "aliases": []
+        },
+        {
+          "name": "Czapek",
+          "aliases": []
+        },
+        {
+          "name": "百年靈",
+          "aliases": [
+            "Breitling"
+          ]
+        },
+        {
+          "name": "宇舶",
+          "aliases": [
+            "HUBLOT",
+            "Hublot"
+          ]
+        },
+        {
+          "name": "真力時",
+          "aliases": [
+            "Zenith",
+            "ZENITH"
+          ]
+        },
+        {
+          "name": "泰格豪雅",
+          "aliases": [
+            "TAG Heuer"
+          ]
+        },
+        {
+          "name": "Grand Seiko",
+          "aliases": [
+            "冠藍獅"
+          ]
+        },
+        {
+          "name": "精工錶",
+          "aliases": [
+            "SEIKO",
+            "Seiko"
+          ]
+        },
+        {
+          "name": "星辰錶",
+          "aliases": [
+            "CITIZEN"
+          ]
+        },
+        {
+          "name": "CASIO",
+          "aliases": [
+            "卡西歐",
+            "G-SHOCK"
+          ]
+        },
+        {
+          "name": "天梭",
+          "aliases": [
+            "Tissot",
+            "TISSOT"
+          ]
+        },
+        {
+          "name": "美度表",
+          "aliases": [
+            "美度錶",
+            "Mido",
+            "MIDO"
+          ]
+        },
+        {
+          "name": "漢米爾頓錶",
+          "aliases": [
+            "Hamilton Watch"
+          ]
+        },
+        {
+          "name": "雷達錶",
+          "aliases": [
+            "Rado"
+          ]
+        },
+        {
+          "name": "豪利時",
+          "aliases": [
+            "Oris",
+            "ORIS"
+          ]
+        },
+        {
+          "name": "名士錶",
+          "aliases": [
+            "Baume & Mercier"
+          ]
+        },
+        {
+          "name": "萬寶龍",
+          "aliases": [
+            "Montblanc"
+          ]
+        },
+        {
+          "name": "NOMOS",
+          "aliases": []
+        },
+        {
+          "name": "Bell & Ross",
+          "aliases": [
+            "柏萊士"
+          ]
+        },
+        {
+          "name": "Chronoswiss",
+          "aliases": [
+            "瑞寶"
+          ]
+        },
+        {
+          "name": "崑崙錶",
+          "aliases": [
+            "Corum"
+          ]
+        },
+        {
+          "name": "艾美錶",
+          "aliases": [
+            "Maurice Lacroix"
+          ]
+        },
+        {
+          "name": "康斯登",
+          "aliases": [
+            "Frederique Constant"
+          ]
+        },
+        {
+          "name": "寶齊萊",
+          "aliases": [
+            "Carl F. Bucherer"
+          ]
+        },
+        {
+          "name": "漢寶錶",
+          "aliases": [
+            "HYT"
+          ]
+        },
+        {
+          "name": "Sinn",
+          "aliases": []
+        },
+        {
+          "name": "雪鐵納",
+          "aliases": [
+            "Certina"
+          ]
+        },
+        {
+          "name": "Swatch",
+          "aliases": [
+            "斯沃琪"
+          ]
+        },
+        {
+          "name": "ORIENT",
+          "aliases": [
+            "東方錶"
+          ]
+        },
+        {
+          "name": "Frédérique Constant",
+          "aliases": []
+        },
+        {
+          "name": "Doxa",
+          "aliases": []
+        },
+        {
+          "name": "Ball Watch",
+          "aliases": [
+            "波爾錶"
+          ]
+        },
+        {
+          "name": "Junghans",
+          "aliases": []
+        },
+        {
+          "name": "Glycine",
+          "aliases": []
+        },
+        {
+          "name": "Squale",
+          "aliases": []
+        },
+        {
+          "name": "Tutima",
+          "aliases": []
+        },
+        {
+          "name": "Fortis",
+          "aliases": []
+        },
+        {
+          "name": "Eterna",
+          "aliases": [
+            "綺年華"
+          ]
+        },
+        {
+          "name": "Ebel",
+          "aliases": [
+            "玉寶錶"
+          ]
+        },
+        {
+          "name": "Movado",
+          "aliases": [
+            "摩凡陀"
+          ]
+        },
+        {
+          "name": "Fossil",
+          "aliases": []
+        },
+        {
+          "name": "Daniel Wellington",
+          "aliases": []
+        },
+        {
+          "name": "Garmin 腕錶",
+          "aliases": []
+        },
+        {
+          "name": "依波路",
+          "aliases": [
+            "Ernest Borel"
+          ]
+        },
+        {
+          "name": "梅花錶",
+          "aliases": [
+            "Titoni"
+          ]
+        },
+        {
+          "name": "英納格",
+          "aliases": [
+            "Enicar"
+          ]
+        },
+        {
+          "name": "Louis Erard",
+          "aliases": []
+        },
+        {
+          "name": "Perrelet",
+          "aliases": []
+        },
+        {
+          "name": "Alpina",
+          "aliases": []
+        },
+        {
+          "name": "Mondaine",
+          "aliases": []
+        },
+        {
+          "name": "Timex",
+          "aliases": []
+        },
+        {
+          "name": "Seagull 海鷗錶",
+          "aliases": []
+        },
+        {
+          "name": "Tiffany",
+          "aliases": [
+            "蒂芙尼"
+          ]
+        },
+        {
+          "name": "梵克雅寶",
+          "aliases": [
+            "Van Cleef & Arpels",
+            "Van Cleef"
+          ]
+        },
+        {
+          "name": "Harry Winston",
+          "aliases": [
+            "海瑞溫斯頓"
+          ]
+        },
+        {
+          "name": "Graff",
+          "aliases": [
+            "格拉夫"
+          ]
+        },
+        {
+          "name": "Chaumet",
+          "aliases": []
+        },
+        {
+          "name": "Boucheron",
+          "aliases": [
+            "寶詩龍"
+          ]
+        },
+        {
+          "name": "Chopard",
+          "aliases": [
+            "蕭邦珠寶",
+            "蕭邦錶"
+          ]
+        },
+        {
+          "name": "De Beers",
+          "aliases": [
+            "戴比爾斯"
+          ]
+        },
+        {
+          "name": "Buccellati",
+          "aliases": [
+            "布契拉提"
+          ]
+        },
+        {
+          "name": "DAMIANI",
+          "aliases": [
+            "Damiani",
+            "玳美雅"
+          ]
+        },
+        {
+          "name": "Pomellato",
+          "aliases": []
+        },
+        {
+          "name": "FRED 珠寶",
+          "aliases": [
+            "斐登"
+          ]
+        },
+        {
+          "name": "MIKIMOTO",
+          "aliases": [
+            "Mikimoto",
+            "御木本"
+          ]
+        },
+        {
+          "name": "TASAKI",
+          "aliases": [
+            "田崎珠寶"
+          ]
+        },
+        {
+          "name": "Messika",
+          "aliases": []
+        },
+        {
+          "name": "Repossi",
+          "aliases": []
+        },
+        {
+          "name": "Qeelin",
+          "aliases": [
+            "麒麟珠寶"
+          ]
+        },
+        {
+          "name": "Mauboussin",
+          "aliases": []
+        },
+        {
+          "name": "Dior 珠寶",
+          "aliases": [
+            "Dior Joaillerie"
+          ]
+        },
+        {
+          "name": "CHANEL 珠寶",
+          "aliases": [
+            "香奈兒珠寶",
+            "香奈兒腕錶"
+          ]
+        },
+        {
+          "name": "愛馬仕腕錶",
+          "aliases": [
+            "愛馬仕珠寶"
+          ]
+        },
+        {
+          "name": "GUCCI 珠寶",
+          "aliases": [
+            "Gucci 腕錶"
+          ]
+        },
+        {
+          "name": "路易威登珠寶",
+          "aliases": []
+        },
+        {
+          "name": "David Yurman",
+          "aliases": []
+        },
+        {
+          "name": "Cindy Chao",
+          "aliases": []
+        },
+        {
+          "name": "Anna Hu",
+          "aliases": []
+        },
+        {
+          "name": "Wallace Chan",
+          "aliases": [
+            "陳世英"
+          ]
+        },
+        {
+          "name": "Georg Jensen",
+          "aliases": [
+            "喬治傑生"
+          ]
+        },
+        {
+          "name": "施華洛世奇",
+          "aliases": [
+            "Swarovski"
+          ]
+        },
+        {
+          "name": "PANDORA",
+          "aliases": [
+            "Pandora",
+            "潘朵拉珠寶"
+          ]
+        },
+        {
+          "name": "APM Monaco",
+          "aliases": []
+        },
+        {
+          "name": "agete",
+          "aliases": []
+        },
+        {
+          "name": "4℃",
+          "aliases": []
+        },
+        {
+          "name": "Vendome Aoyama",
+          "aliases": []
+        },
+        {
+          "name": "STAR JEWELRY",
+          "aliases": []
+        },
+        {
+          "name": "Ahkah",
+          "aliases": []
+        },
+        {
+          "name": "周大福",
+          "aliases": []
+        },
+        {
+          "name": "周生生",
+          "aliases": []
+        },
+        {
+          "name": "六福珠寶",
+          "aliases": []
+        },
+        {
+          "name": "謝瑞麟",
+          "aliases": []
+        },
+        {
+          "name": "點睛品",
+          "aliases": []
+        },
+        {
+          "name": "鎮金店",
+          "aliases": []
+        },
+        {
+          "name": "今生金飾",
+          "aliases": []
+        },
+        {
+          "name": "I-PRIMO",
+          "aliases": []
+        },
+        {
+          "name": "銀座白石",
+          "aliases": [
+            "GINZA SHIRAISHI"
+          ]
+        },
+        {
+          "name": "ALUXE",
+          "aliases": [
+            "亞立詩"
+          ]
+        },
+        {
+          "name": "蘇菲亞珠寶",
+          "aliases": [
+            "SOPHIA"
+          ]
+        },
+        {
+          "name": "京華鑽石",
+          "aliases": []
+        },
+        {
+          "name": "金龍珠寶",
+          "aliases": []
+        }
+      ]
+    },
+    {
+      "name": "零售百貨",
+      "strict": false,
+      "topics": [],
+      "clients": [
+        {
+          "name": "新光三越",
+          "aliases": []
+        },
+        {
+          "name": "遠東SOGO",
+          "aliases": [
+            "SOGO",
+            "遠百",
+            "遠東百貨"
+          ]
+        },
+        {
+          "name": "微風廣場",
+          "aliases": [
+            "Breeze",
+            "微風南山",
+            "微風信義",
+            "微風集團"
+          ]
+        },
+        {
+          "name": "誠品",
+          "aliases": [
+            "誠品生活"
+          ]
+        },
+        {
+          "name": "統一企業",
+          "aliases": [
+            "統一超商",
+            "7-ELEVEN",
+            "統一集團"
+          ]
+        },
+        {
+          "name": "全家便利商店",
+          "aliases": [
+            "FamilyMart"
+          ]
+        },
+        {
+          "name": "全聯",
+          "aliases": [
+            "全聯福利中心"
+          ]
+        },
+        {
+          "name": "家樂福",
+          "aliases": [
+            "Carrefour"
+          ]
+        },
+        {
+          "name": "好市多",
+          "aliases": [
+            "Costco"
+          ]
+        },
+        {
+          "name": "momo",
+          "aliases": [
+            "富邦媒",
+            "momo購物網",
+            "MOMO"
+          ]
+        },
+        {
+          "name": "PChome",
+          "aliases": [
+            "網家"
+          ]
+        },
+        {
+          "name": "蝦皮",
+          "aliases": [
+            "Shopee"
+          ]
+        },
+        {
+          "name": "三井",
+          "aliases": [
+            "三井Outlet",
+            "LaLaport"
+          ]
+        },
+        {
+          "name": "IKEA",
+          "aliases": [
+            "宜家"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "能源",
+      "strict": false,
+      "topics": [
+        "地面型光電",
+        "漁電",
+        "光電場",
+        "光電板",
+        "光電案",
+        "光電開發",
+        "光電公協會",
+        "屋頂光電",
+        "水庫光電",
+        "太陽能",
+        "太陽光電",
+        "風電",
+        "風場",
+        "儲能",
+        "電池儲能",
+        "電線",
+        "電纜",
+        "海纜",
+        "電力",
+        "電網",
+        "重電",
+        "變壓器",
+        "綠電",
+        "再生能源",
+        "發電",
+        "供電",
+        "缺電",
+        "電價",
+        "核電",
+        "核能",
+        "氫能",
+        "地熱",
+        "生質能",
+        "充電樁",
+        "虛擬電廠",
+        "能源轉型",
+        "碳費",
+        "淨零"
+      ],
+      "clients": [
+        {
+          "name": "台電",
+          "aliases": [
+            "台灣電力"
+          ]
+        },
+        {
+          "name": "台灣中油",
+          "aliases": [
+            "中油公司"
+          ]
+        },
+        {
+          "name": "台塑",
+          "aliases": [
+            "台塑集團",
+            "台塑化",
+            "台塑新智能"
+          ]
+        },
+        {
+          "name": "中鋼",
+          "aliases": [
+            "中鋼集團"
+          ]
+        },
+        {
+          "name": "沃旭",
+          "aliases": [
+            "Orsted",
+            "Ørsted"
+          ]
+        },
+        {
+          "name": "哥本哈根基建基金",
+          "aliases": [
+            "CIP"
+          ]
+        },
+        {
+          "name": "台灣中華電信能源",
+          "aliases": []
+        },
+        {
+          "name": "森崴",
+          "aliases": [
+            "森崴能源",
+            "富崴"
+          ]
+        },
+        {
+          "name": "雲豹能源",
+          "aliases": [
+            "雲豹"
+          ]
+        },
+        {
+          "name": "天力離岸",
+          "aliases": [
+            "天力"
+          ]
+        },
+        {
+          "name": "世紀鋼",
+          "aliases": []
+        },
+        {
+          "name": "永鼎",
+          "aliases": []
+        },
+        {
+          "name": "泓德能源",
+          "aliases": [
+            "泓德"
+          ]
+        },
+        {
+          "name": "聯合再生",
+          "aliases": []
+        },
+        {
+          "name": "元晶",
+          "aliases": [
+            "元晶太陽能"
+          ]
+        },
+        {
+          "name": "茂迪",
+          "aliases": []
+        },
+        {
+          "name": "中美晶",
+          "aliases": []
+        },
+        {
+          "name": "國碩科技",
+          "aliases": []
+        },
+        {
+          "name": "安集科技",
+          "aliases": []
+        },
+        {
+          "name": "向陽優能",
+          "aliases": []
+        },
+        {
+          "name": "天泰能源",
+          "aliases": [
+            "天泰管理顧問"
+          ]
+        },
+        {
+          "name": "辰亞能源",
+          "aliases": []
+        },
+        {
+          "name": "韋能能源",
+          "aliases": []
+        },
+        {
+          "name": "寶晶能源",
+          "aliases": []
+        },
+        {
+          "name": "陸威再生能源",
+          "aliases": []
+        },
+        {
+          "name": "開陽能源",
+          "aliases": []
+        },
+        {
+          "name": "永鑫能源",
+          "aliases": []
+        },
+        {
+          "name": "大亞綠能",
+          "aliases": []
+        },
+        {
+          "name": "友達能源",
+          "aliases": []
+        },
+        {
+          "name": "太極能源",
+          "aliases": []
+        },
+        {
+          "name": "陽光伏特家",
+          "aliases": []
+        },
+        {
+          "name": "瓦特先生",
+          "aliases": []
+        },
+        {
+          "name": "富威電力",
+          "aliases": []
+        },
+        {
+          "name": "台灣智慧光網",
+          "aliases": []
+        },
+        {
+          "name": "晶科能源",
+          "aliases": [
+            "Jinko"
+          ]
+        },
+        {
+          "name": "隆基綠能",
+          "aliases": [
+            "LONGi"
+          ]
+        },
+        {
+          "name": "天合光能",
+          "aliases": [
+            "Trina Solar"
+          ]
+        },
+        {
+          "name": "阿特斯",
+          "aliases": [
+            "Canadian Solar"
+          ]
+        },
+        {
+          "name": "First Solar",
+          "aliases": []
+        },
+        {
+          "name": "韓華",
+          "aliases": [
+            "Hanwha Q"
+          ]
+        },
+        {
+          "name": "上緯",
+          "aliases": [
+            "上緯新材",
+            "上緯投控"
+          ]
+        },
+        {
+          "name": "台船環海",
+          "aliases": [
+            "台船"
+          ]
+        },
+        {
+          "name": "中能發電",
+          "aliases": []
+        },
+        {
+          "name": "達德能源",
+          "aliases": [
+            "wpd"
+          ]
+        },
+        {
+          "name": "北陸能源",
+          "aliases": [
+            "Northland Power"
+          ]
+        },
+        {
+          "name": "RWE",
+          "aliases": [
+            "萊茵能源"
+          ]
+        },
+        {
+          "name": "SSE Renewables",
+          "aliases": []
+        },
+        {
+          "name": "Equinor",
+          "aliases": []
+        },
+        {
+          "name": "道達爾能源",
+          "aliases": [
+            "TotalEnergies"
+          ]
+        },
+        {
+          "name": "JERA",
+          "aliases": []
+        },
+        {
+          "name": "Corio",
+          "aliases": []
+        },
+        {
+          "name": "SRE",
+          "aliases": [
+            "新加坡能源"
+          ]
+        },
+        {
+          "name": "風睿能源",
+          "aliases": [
+            "Synera"
+          ]
+        },
+        {
+          "name": "西門子歌美颯",
+          "aliases": [
+            "Siemens Gamesa"
+          ]
+        },
+        {
+          "name": "維特斯",
+          "aliases": [
+            "Vestas"
+          ]
+        },
+        {
+          "name": "GE Vernova",
+          "aliases": []
+        },
+        {
+          "name": "興達海基",
+          "aliases": []
+        },
+        {
+          "name": "永冠能源",
+          "aliases": [
+            "永冠-KY"
+          ]
+        },
+        {
+          "name": "穩晉港灣",
+          "aliases": []
+        },
+        {
+          "name": "宏華營造",
+          "aliases": []
+        },
+        {
+          "name": "力麒綠能",
+          "aliases": []
+        },
+        {
+          "name": "台普威",
+          "aliases": []
+        },
+        {
+          "name": "有量科技",
+          "aliases": []
+        },
+        {
+          "name": "能元科技",
+          "aliases": []
+        },
+        {
+          "name": "格斯科技",
+          "aliases": []
+        },
+        {
+          "name": "輝能科技",
+          "aliases": [
+            "ProLogium"
+          ]
+        },
+        {
+          "name": "鴻元能源",
+          "aliases": []
+        },
+        {
+          "name": "中興電工",
+          "aliases": [
+            "中興電"
+          ]
+        },
+        {
+          "name": "寧德時代",
+          "aliases": [
+            "CATL"
+          ]
+        },
+        {
+          "name": "LG Energy Solution",
+          "aliases": [
+            "LG新能源"
+          ]
+        },
+        {
+          "name": "Fluence",
+          "aliases": []
+        },
+        {
+          "name": "特斯拉能源",
+          "aliases": [
+            "Megapack"
+          ]
+        },
+        {
+          "name": "Panasonic Energy",
+          "aliases": []
+        },
+        {
+          "name": "華新麗華",
+          "aliases": []
+        },
+        {
+          "name": "大亞電線電纜",
+          "aliases": [
+            "大亞電纜",
+            "大亞集團"
+          ]
+        },
+        {
+          "name": "宏泰電工",
+          "aliases": []
+        },
+        {
+          "name": "合機電線",
+          "aliases": [
+            "合機公司"
+          ]
+        },
+        {
+          "name": "華榮電線",
+          "aliases": [
+            "華榮電纜"
+          ]
+        },
+        {
+          "name": "大山電線電纜",
+          "aliases": [
+            "大山電纜"
+          ]
+        },
+        {
+          "name": "億泰電線",
+          "aliases": [
+            "億泰電纜"
+          ]
+        },
+        {
+          "name": "三洋紡",
+          "aliases": [
+            "榮星電線"
+          ]
+        },
+        {
+          "name": "耐吉斯",
+          "aliases": [
+            "Nexans"
+          ]
+        },
+        {
+          "name": "普睿司曼",
+          "aliases": [
+            "Prysmian"
+          ]
+        },
+        {
+          "name": "住友電工",
+          "aliases": []
+        },
+        {
+          "name": "古河電工",
+          "aliases": []
+        },
+        {
+          "name": "NKT",
+          "aliases": []
+        },
+        {
+          "name": "華城電機",
+          "aliases": [
+            "華城"
+          ]
+        },
+        {
+          "name": "士林電機",
+          "aliases": [
+            "士電"
+          ]
+        },
+        {
+          "name": "亞力電機",
+          "aliases": [
+            "亞力"
+          ]
+        },
+        {
+          "name": "東元電機",
+          "aliases": [
+            "東元"
+          ]
+        },
+        {
+          "name": "大同公司",
+          "aliases": [
+            "大同智能"
+          ]
+        },
+        {
+          "name": "台汽電",
+          "aliases": []
+        },
+        {
+          "name": "星能電力",
+          "aliases": []
+        },
+        {
+          "name": "森霸電力",
+          "aliases": []
+        },
+        {
+          "name": "日立能源",
+          "aliases": [
+            "Hitachi Energy"
+          ]
+        },
+        {
+          "name": "西門子能源",
+          "aliases": [
+            "Siemens Energy"
+          ]
+        },
+        {
+          "name": "施耐德電機",
+          "aliases": [
+            "Schneider Electric"
+          ]
+        },
+        {
+          "name": "台達能源",
+          "aliases": []
+        }
+      ]
+    },
+    {
+      "name": "半導體",
+      "strict": false,
+      "topics": [],
+      "clients": [
+        {
+          "name": "台積電",
+          "aliases": [
+            "TSMC",
+            "台積"
+          ]
+        },
+        {
+          "name": "聯電",
+          "aliases": [
+            "UMC"
+          ]
+        },
+        {
+          "name": "聯發科",
+          "aliases": [
+            "MediaTek"
+          ]
+        },
+        {
+          "name": "日月光",
+          "aliases": [
+            "ASE",
+            "日月光投控"
+          ]
+        },
+        {
+          "name": "力積電",
+          "aliases": [
+            "力晶"
+          ]
+        },
+        {
+          "name": "世界先進",
+          "aliases": [
+            "VIS"
+          ]
+        },
+        {
+          "name": "南亞科",
+          "aliases": [
+            "南亞科技"
+          ]
+        },
+        {
+          "name": "旺宏",
+          "aliases": [
+            "Macronix"
+          ]
+        },
+        {
+          "name": "華邦電",
+          "aliases": [
+            "華邦"
+          ]
+        },
+        {
+          "name": "瑞昱",
+          "aliases": [
+            "Realtek"
+          ]
+        },
+        {
+          "name": "群聯",
+          "aliases": [
+            "Phison"
+          ]
+        },
+        {
+          "name": "應材",
+          "aliases": [
+            "應用材料",
+            "Applied Materials"
+          ]
+        },
+        {
+          "name": "艾司摩爾",
+          "aliases": [
+            "ASML"
+          ]
+        },
+        {
+          "name": "輝達",
+          "aliases": [
+            "NVIDIA",
+            "英偉達"
+          ]
+        },
+        {
+          "name": "超微",
+          "aliases": [
+            "AMD"
+          ]
+        },
+        {
+          "name": "英特爾",
+          "aliases": [
+            "Intel"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "傳產製造",
+      "strict": false,
+      "topics": [],
+      "clients": [
+        {
+          "name": "台達電",
+          "aliases": [
+            "台達"
+          ]
+        },
+        {
+          "name": "研華",
+          "aliases": [
+            "Advantech"
+          ]
+        },
+        {
+          "name": "上銀",
+          "aliases": [
+            "上銀科技",
+            "HIWIN"
+          ]
+        },
+        {
+          "name": "大立光",
+          "aliases": []
+        },
+        {
+          "name": "和泰",
+          "aliases": [
+            "和泰汽車",
+            "TOYOTA"
+          ]
+        },
+        {
+          "name": "裕隆",
+          "aliases": [
+            "裕隆集團",
+            "納智捷"
+          ]
+        },
+        {
+          "name": "長榮海運",
+          "aliases": [
+            "長榮航空",
+            "長榮集團"
+          ]
+        },
+        {
+          "name": "陽明海運",
+          "aliases": []
+        },
+        {
+          "name": "萬海",
+          "aliases": []
+        },
+        {
+          "name": "遠東新",
+          "aliases": [
+            "遠東集團",
+            "遠東新世紀"
+          ]
+        },
+        {
+          "name": "亞泥",
+          "aliases": [
+            "亞洲水泥"
+          ]
+        },
+        {
+          "name": "台泥",
+          "aliases": [
+            "台灣水泥"
+          ]
+        },
+        {
+          "name": "巨大機械",
+          "aliases": [
+            "捷安特",
+            "Giant"
+          ]
+        },
+        {
+          "name": "美利達",
+          "aliases": [
+            "Merida"
+          ]
+        },
+        {
+          "name": "鴻海",
+          "aliases": [
+            "Foxconn",
+            "富士康"
+          ]
+        },
+        {
+          "name": "廣達",
+          "aliases": [
+            "Quanta"
+          ]
+        },
+        {
+          "name": "緯創",
+          "aliases": [
+            "Wistron"
+          ]
+        },
+        {
+          "name": "光寶",
+          "aliases": [
+            "光寶科技"
+          ]
+        }
+      ]
+    }
+  ]
+}

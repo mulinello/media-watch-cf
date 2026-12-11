@@ -1,0 +1,112 @@
+// 對外抓取：只連白名單網域、遵守 robots.txt、同站間隔、讀到需要的欄位就斷線。
+// 被擋（403／429／挑戰頁）一律停手，不重試、不偽裝。
+import { isChallenge } from '../core/parse.js';
+import { robotsAllows } from './robots.js';
+
+const lastHit = new Map(); // host -> 上次請求時間（同一個 isolate 內有效）
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+export class Blocked extends Error {
+  constructor(url, status, why) {
+    super(`被擋 ${status} ${why} ${url}`);
+    this.status = status;
+    this.blocked = true;
+  }
+}
+
+/**
+ * @param {object} rt  執行環境：{ env, settings, stats, db }
+ * @param {string} url
+ * @param {object} o   { stopAt: RegExp, maxBytes, redirect, conditional: stateKey, ua, accept }
+ * @returns {Promise<{status:number, text:string, url:string, notModified?:boolean, redirected?:string}>}
+ */
+export async function politeFetch(rt, url, o = {}) {
+  const { settings } = rt;
+  const u = new URL(url);
+  if (u.protocol !== 'https:') throw new Error(`只允許 https：${url}`);
+  if (!settings.allowedHosts.includes(u.hostname)) throw new Error(`網域不在白名單：${u.hostname}`);
+  if (!o.skipRobots && !(await robotsAllows(rt, u))) {
+    rt.stats.robotsSkipped = (rt.stats.robotsSkipped || 0) + 1;
+    return { status: 0, text: '', url, robots: true };
+  }
+  // 同站間隔：預設 1 秒，加 0～300 ms 抖動，避免整齊的機器節奏
+  const gap = (settings.minIntervalMs ?? 1000) + Math.floor(Math.random() * 300);
+  const wait = (lastHit.get(u.hostname) || 0) + gap - Date.now();
+  if (wait > 0) await sleep(wait);
+  lastHit.set(u.hostname, Date.now());
+
+  const headers = {
+    'user-agent': o.ua || settings.userAgent,
+    'accept-language': 'zh-TW,zh;q=0.9,en;q=0.5',
+    accept: o.accept || 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+  };
+  let cond = null;
+  if (o.conditional && rt.db) {
+    cond = await rt.db.getState(o.conditional);
+    if (cond?.etag) headers['if-none-match'] = cond.etag;
+    if (cond?.lastModified) headers['if-modified-since'] = cond.lastModified;
+  }
+  const ac = new AbortController();
+  const timer = setTimeout(() => ac.abort(), settings.timeoutMs || 20000);
+  const target = rt.rewrite ? rt.rewrite(url) : url;
+  try {
+    const res = await fetch(target, { headers, redirect: o.redirect || 'follow', signal: ac.signal });
+    rt.stats.requests = (rt.stats.requests || 0) + 1;
+    if (res.status === 304) return { status: 304, text: '', url, notModified: true };
+    if (res.status >= 300 && res.status < 400) {
+      res.body?.cancel();
+      return { status: res.status, text: '', url, redirected: res.headers.get('location') || '' };
+    }
+    if (res.status === 429) {
+      res.body?.cancel();
+      throw new Blocked(url, 429, '限流');
+    }
+    if (res.status === 403 || res.headers.get('cf-mitigated') === 'challenge') {
+      const peek = await res.text().catch(() => '');
+      throw new Blocked(url, res.status, isChallenge(res.status, res.headers, peek) ? '挑戰頁' : '拒絕');
+    }
+    if (!res.ok) {
+      res.body?.cancel();
+      return { status: res.status, text: '', url };
+    }
+    const text = await readUntil(res, o.stopAt, o.maxBytes || settings.maxBytes || 600000, ac);
+    rt.stats.bytes = (rt.stats.bytes || 0) + text.length;
+    if (res.status === 503 && isChallenge(503, res.headers, text)) throw new Blocked(url, 503, '挑戰頁');
+    if (o.conditional && rt.db) {
+      const etag = res.headers.get('etag');
+      const lastModified = res.headers.get('last-modified');
+      if (etag || lastModified) await rt.db.setState(o.conditional, { etag, lastModified });
+    }
+    return { status: res.status, text, url };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** 串流讀取；只拿最新一塊加 256 字重疊去比對，避免整段字串反覆掃描吃 CPU */
+export async function readUntil(res, stopAt, maxBytes, ac) {
+  if (!res.body) return '';
+  if (typeof stopAt === 'function') stopAt = stopAt(); // 有狀態的比對器（例如天下要先過 </h1>）
+  const reader = res.body.getReader();
+  const dec = new TextDecoder();
+  let text = '';
+  let read = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    read += value.byteLength;
+    const chunk = dec.decode(value, { stream: true });
+    const from = Math.max(0, text.length - 256);
+    text += chunk;
+    if ((stopAt && stopAt.test(text.slice(from))) || read >= maxBytes) {
+      try {
+        await reader.cancel();
+      } catch {
+        /* 已關閉 */
+      }
+      ac?.abort();
+      break;
+    }
+  }
+  return text;
+}

@@ -1,0 +1,122 @@
+// 解析、robots.txt、串流截斷、存取控制、輸入驗證
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import SIGNALS from '../config/signals.json' with { type: 'json' };
+import { parseArticle, parseSitemap, detectBadge, cwByline, isChallenge, absLinks } from '../src/core/parse.js';
+import { parseRobots, allowedBy } from '../src/net/robots.js';
+import { readUntil, politeFetch } from '../src/net/http.js';
+import { verifyAccessJwt, authenticate } from '../src/auth.js';
+
+test('商周 gtm_isAD 與天下徽章只看 h1 附近', () => {
+  assert.equal(detectBadge('<input type="hidden" id="gtm_isAD" value="Y" /><h1>x</h1>', 'bw', SIGNALS), 'gtm_isAD=Y');
+  assert.equal(detectBadge('<input type="hidden" id="gtm_isAD" value="N" /><h1>x</h1>', 'bw', SIGNALS), null);
+  assert.ok(detectBadge('<div class="advertorial-type">贊助</div><h1>標題</h1>', 'cw', SIGNALS));
+  const far = '<h1>標題</h1>' + 'x'.repeat(5000) + '<span class="sponsor-tag">贊助</span>';
+  assert.equal(detectBadge(far, 'cw', SIGNALS), null);
+});
+
+test('JSON-LD @graph 取作者與作者頁網址', () => {
+  const html = '<script type="application/ld+json">{"@graph":[{"@type":"NewsArticle","headline":"標題","author":{"@type":"Person","name":"蔣季容","url":"https://www.storm.mg/author/9"},"datePublished":"2026-12-09T10:00:00+08:00"}]}</script>';
+  const a = parseArticle(html, 'storm', SIGNALS);
+  assert.equal(a.author, '蔣季容');
+  assert.equal(a.authorUrl, 'https://www.storm.mg/author/9');
+  assert.equal(a.date, '2026-12-09T10:00:00+08:00');
+});
+
+test('天下署名：h1 之後的 /author/ 連結，忽略導覽列', () => {
+  const html = '<a href="/author/1">導覽作者</a><h1>天下文章</h1><div>文 <a href="/author/73">吳琬瑜</a>、<a href="https://www.cw.com.tw/author/88">林小明</a></div>';
+  assert.equal(cwByline(html), '吳琬瑜、林小明');
+  assert.equal(parseArticle(html, 'cw', SIGNALS).author, '吳琬瑜、林小明');
+});
+
+test('news sitemap 解析', () => {
+  const xml = '<urlset><url><loc>https://www.storm.mg/article/111</loc><news:news><news:publication_date>2026-12-10T08:00:00+08:00</news:publication_date><news:title><![CDATA[標題 &amp; 一]]></news:title></news:news></url></urlset>';
+  assert.deepEqual(parseSitemap(xml), [{ url: 'https://www.storm.mg/article/111', title: '標題 & 一', date: '2026-12-10T08:00:00+08:00' }]);
+});
+
+test('absLinks 只收符合樣式的連結', () => {
+  const html = '<a href="/business/indep/1008300">a</a><a href="/x">b</a>';
+  assert.deepEqual(absLinks(html, 'https://www.businessweekly.com.tw/', /\/indep\/\d+/), ['https://www.businessweekly.com.tw/business/indep/1008300']);
+});
+
+test('挑戰頁辨識', () => {
+  assert.equal(isChallenge(503, new Headers(), '<title>Just a moment...</title>'), true);
+  assert.equal(isChallenge(200, new Headers({ 'cf-mitigated': 'challenge' }), ''), true);
+  assert.equal(isChallenge(200, new Headers(), '<h1>ok</h1>'), false);
+});
+
+test('robots.txt：天下禁 /search，文章可抓；最長規則優先', () => {
+  const rules = parseRobots('User-agent: *\nDisallow: /api/\nDisallow: /client/token\nDisallow: /payment/\nDisallow: /search\n\nUser-agent: Googlebot\nDisallow: /');
+  assert.equal(allowedBy(rules, '/article/5143907'), true);
+  assert.equal(allowedBy(rules, '/search?q=整合傳播部'), false);
+  assert.equal(allowedBy(parseRobots('User-agent: *\nDisallow: /a\nAllow: /a/b'), '/a/b/c'), true);
+  assert.equal(allowedBy(parseRobots('User-agent: *\nDisallow:'), '/x'), true);
+  assert.equal(allowedBy(parseRobots('User-agent: *\nDisallow: /*.pdf$'), '/f/x.pdf'), false);
+});
+
+test('readUntil：讀到 </head> 就停，不下載整頁', async () => {
+  let pulled = 0;
+  const chunks = ['<html><head>', 'x'.repeat(1000), '</he', 'ad><body>', 'y'.repeat(100000), 'z'.repeat(100000)];
+  const body = new ReadableStream({
+    pull(c) {
+      if (pulled < chunks.length) c.enqueue(new TextEncoder().encode(chunks[pulled++]));
+      else c.close();
+    },
+  });
+  const text = await readUntil(new Response(body), /<\/head>/i, 1e7);
+  assert.ok(text.includes('</head>'));
+  assert.ok(pulled <= 5, `讀了 ${pulled} 塊`);
+});
+
+test('politeFetch：白名單以外的網域一律拒絕（防 SSRF）', async () => {
+  const rt = { settings: { allowedHosts: ['www.storm.mg'], userAgent: 'x' }, stats: {} };
+  await assert.rejects(politeFetch(rt, 'https://169.254.169.254/latest'), /白名單/);
+  await assert.rejects(politeFetch(rt, 'http://www.storm.mg/'), /https/);
+});
+
+test('存取控制：未設定任何保護時拒絕（fail closed）', async () => {
+  const r = await authenticate(new Request('https://x/api/data'), {});
+  assert.equal(r.status, 503);
+  const short = await authenticate(new Request('https://x/api/data', { headers: { authorization: 'Bearer abc' } }), { ADMIN_TOKEN: 'abc' });
+  assert.equal(short.status, 503, '太短的 token 視同未設定');
+});
+
+test('存取控制：ADMIN_TOKEN 正確才放行', async () => {
+  const env = { ADMIN_TOKEN: 'a'.repeat(40) };
+  assert.equal((await authenticate(new Request('https://x/', { headers: { authorization: 'Bearer ' + 'a'.repeat(40) } }), env)).user, 'token');
+  assert.equal((await authenticate(new Request('https://x/', { headers: { authorization: 'Bearer ' + 'b'.repeat(40) } }), env)).status, 401);
+});
+
+test('Cloudflare Access JWT：簽章、aud、到期都要對', async () => {
+  const kp = await crypto.subtle.generateKey({ name: 'RSASSA-PKCS1-v1_5', modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-256' }, true, ['sign', 'verify']);
+  const jwk = { ...(await crypto.subtle.exportKey('jwk', kp.publicKey)), kid: 'k1' };
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async () => new Response(JSON.stringify({ keys: [jwk] }));
+  const b64 = (o) => Buffer.from(typeof o === 'string' ? o : JSON.stringify(o)).toString('base64url');
+  const sign = async (payload) => {
+    const h = b64({ alg: 'RS256', kid: 'k1' });
+    const p = b64(payload);
+    const s = Buffer.from(await crypto.subtle.sign('RSASSA-PKCS1-v1_5', kp.privateKey, new TextEncoder().encode(`${h}.${p}`))).toString('base64url');
+    return `${h}.${p}.${s}`;
+  };
+  const env = { ACCESS_TEAM_DOMAIN: 'team.cloudflareaccess.com', ACCESS_AUD: 'aud1' };
+  const exp = Math.floor(Date.now() / 1000) + 600;
+  try {
+    assert.equal(await verifyAccessJwt(await sign({ aud: ['aud1'], exp, email: 'a@b.c', iss: 'https://team.cloudflareaccess.com' }), env), 'a@b.c');
+    assert.equal(await verifyAccessJwt(await sign({ aud: ['other'], exp }), env), null);
+    assert.equal(await verifyAccessJwt(await sign({ aud: ['aud1'], exp: 1 }), env), null);
+    const t = await sign({ aud: ['aud1'], exp, email: 'a@b.c' });
+    const forged = t.split('.').slice(0, 1).concat(b64({ aud: ['aud1'], exp, email: 'evil@x' }), t.split('.')[2]).join('.');
+    assert.equal(await verifyAccessJwt(forged, env), null);
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+});
+
+import { validateClients, clean } from '../src/validate.js';
+test('客戶名單驗證：擋掉單字名稱與格式錯誤', () => {
+  assert.equal(validateClients({ industries: [{ name: '金融', clients: [{ name: '玉山金控', aliases: ['玉山銀行'] }] }] }), null);
+  assert.match(validateClients({ industries: [{ name: '金融', clients: [{ name: '玉' }] }] }), /太短/);
+  assert.match(validateClients({}), /格式錯誤/);
+  assert.equal(clean('王小明\n\u0000', 60), '王小明');
+});

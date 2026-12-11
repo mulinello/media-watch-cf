@@ -1,0 +1,44 @@
+{
+  // 競媒廣編雷達：Cloudflare Workers 免費方案
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "media-watch",
+  "main": "src/index.js",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": true,
+  "preview_urls": false,
+  "observability": { "enabled": true },
+  "assets": {
+    "directory": "./public",
+    "binding": "ASSETS",
+    "run_worker_first": ["/api/*"]
+  },
+  "triggers": {
+    // 01:00 UTC = 台北 09:00 掃描；04:00 UTC = 台北 12:00 收尾、日報、LINE
+    "crons": ["0 1 * * *", "0 4 * * *"]
+  },
+  "vars": {
+    "CRON_FINALIZE": "0 4 * * *"
+    // ACCESS_TEAM_DOMAIN、ACCESS_AUD 在 Cloudflare 後台設定；ADMIN_TOKEN、LINE_* 用 wrangler secret
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "media-watch",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "queues": {
+    "producers": [{ "binding": "QUEUE", "queue": "media-watch-jobs" }],
+    "consumers": [
+      {
+        "queue": "media-watch-jobs",
+        "max_batch_size": 1,
+        "max_batch_timeout": 5,
+        "max_retries": 1,
+        "max_concurrency": 1
+      }
+    ]
+  },
+  "browser": { "binding": "BROWSER" }
+}

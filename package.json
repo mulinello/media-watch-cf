@@ -1,0 +1,27 @@
+{
+  "name": "media-watch-cf",
+  "version": "2.0.0",
+  "private": true,
+  "type": "module",
+  "description": "競媒廣編雷達：Cloudflare Workers 免費方案版",
+  "scripts": {
+    "test": "node --test test/*.test.mjs",
+    "lint": "eslint .",
+    "check": "npm run lint && npm test && wrangler deploy --dry-run --outdir .wrangler/dry",
+    "dev": "wrangler dev --test-scheduled",
+    "e2e": "node scripts/e2e-local.mjs",
+    "deploy": "node scripts/deploy.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.39.5",
+    "eslint": "^9.39.5",
+    "globals": "^17.15.0",
+    "wrangler": "^4.173.1"
+  },
+  "dependencies": {
+    "@cloudflare/puppeteer": "^2.0.1"
+  }
+}

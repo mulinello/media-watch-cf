@@ -1,0 +1,63 @@
+// robots.txt：每站每天最多抓一次，結果存 D1。規則解讀比照 Google：4xx 視為全開、5xx 視為全關。
+const mem = new Map();
+const DAY = 86400e3;
+
+export function parseRobots(txt) {
+  const groups = [];
+  let cur = null;
+  let lastWasAgent = false;
+  for (const raw of (txt || '').split(/\r?\n/)) {
+    const line = raw.replace(/#.*/, '').trim();
+    const m = line.match(/^([A-Za-z-]+)\s*:\s*(.*)$/);
+    if (!m) continue;
+    const key = m[1].toLowerCase();
+    const val = m[2].trim();
+    if (key === 'user-agent') {
+      if (!lastWasAgent) groups.push((cur = { agents: [], rules: [] }));
+      cur.agents.push(val.toLowerCase());
+      lastWasAgent = true;
+    } else {
+      lastWasAgent = false;
+      if (cur && (key === 'allow' || key === 'disallow')) cur.rules.push({ allow: key === 'allow', path: val });
+    }
+  }
+  // 只取適用所有爬蟲（*）的群組；本系統不冒充任何特定爬蟲
+  const rules = groups.filter((g) => g.agents.includes('*')).flatMap((g) => g.rules);
+  return rules; // 空白的 Disallow 代表全開，allowedBy 會略過空路徑
+}
+
+const toRe = (p) =>
+  new RegExp('^' + p.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*').replace(/\\\$$/, '$'));
+
+export function allowedBy(rules, pathAndQuery) {
+  let best = null;
+  for (const r of rules) {
+    if (!r.path) continue;
+    if (toRe(r.path).test(pathAndQuery) && (!best || r.path.length > best.path.length || (r.path.length === best.path.length && r.allow))) best = r;
+  }
+  return best ? best.allow : true;
+}
+
+export async function robotsAllows(rt, u) {
+  const key = `robots:${u.hostname}`;
+  let rec = mem.get(key);
+  if (!rec && rt.db) rec = await rt.db.getState(key);
+  if (!rec || Date.now() - rec.at > DAY) {
+    rec = { at: Date.now(), rules: [], deny: false };
+    try {
+      const target = rt.rewrite ? rt.rewrite(`https://${u.hostname}/robots.txt`) : `https://${u.hostname}/robots.txt`;
+      const res = await fetch(target, { headers: { 'user-agent': rt.settings.userAgent }, redirect: 'follow' });
+      rt.stats.requests = (rt.stats.requests || 0) + 1;
+      if (res.ok) rec.rules = parseRobots(await res.text());
+      else if (res.status >= 500) rec.deny = true;
+      else res.body?.cancel();
+    } catch {
+      rec.deny = true; // 連不上就當作今天不抓，明天再試
+    }
+    mem.set(key, rec);
+    if (rt.db) await rt.db.setState(key, rec);
+  }
+  mem.set(key, rec);
+  if (rec.deny) return false;
+  return allowedBy(rec.rules, u.pathname + u.search);
+}

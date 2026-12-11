@@ -1,0 +1,112 @@
+// 本機端到端測試：假網站 + wrangler dev（本機 D1、佇列、cron），從排程觸發到 API 結果全跑一遍。
+// 用法：npm run e2e
+import { spawn, execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import assert from 'node:assert/strict';
+import { start } from './fixture-server.mjs';
+
+const PORT = 8787;
+const TOKEN = 'e2e-' + 'x'.repeat(40);
+const base = `http://127.0.0.1:${PORT}`;
+const env = { ...process.env, WRANGLER_SEND_METRICS: 'false', NO_PROXY: '127.0.0.1,localhost', no_proxy: '127.0.0.1,localhost' };
+const persist = '.wrangler/e2e';
+fs.rmSync(persist, { recursive: true, force: true });
+
+// 測試設定：拿掉 Browser Run 綁定（本機沒有瀏覽器），其餘與正式相同
+const cfg = fs.readFileSync('wrangler.jsonc', 'utf8').replace(/,\s*"browser":\s*\{[^}]*\}/, '');
+fs.writeFileSync('wrangler.e2e.jsonc', cfg);
+const wr = (...a) => execFileSync('npx', ['wrangler', ...a, '-c', 'wrangler.e2e.jsonc', '--persist-to', persist], { env, stdio: 'pipe' }).toString();
+
+const { srv, hits } = await start(8788);
+wr('d1', 'migrations', 'apply', 'media-watch', '--local');
+// 設定覆寫也一起測：縮短間隔與探測數量
+const override = { minIntervalMs: 50, sources: { cw: { probeMax: 3, firstRunBack: 3 }, bw: { indepProbeMax: 3 } } };
+wr('d1', 'execute', 'media-watch', '--local', '--command', `INSERT INTO state (key, value, updated_at) VALUES ('settings', '${JSON.stringify(override)}', 'now')`);
+
+const dev = spawn('npx', ['wrangler', 'dev', '-c', 'wrangler.e2e.jsonc', '--persist-to', persist, '--port', String(PORT), '--test-scheduled',
+  '--var', 'DEV:1', '--var', 'DEV_FETCH_ORIGIN:http://127.0.0.1:8788', '--var', `ADMIN_TOKEN:${TOKEN}`], { env, stdio: ['ignore', 'pipe', 'pipe'], detached: true });
+let log = '';
+dev.stdout.on('data', (d) => (log += d));
+dev.stderr.on('data', (d) => (log += d));
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const get = (p, h = {}) => fetch(base + p, { headers: { authorization: `Bearer ${TOKEN}`, ...h } });
+
+let ok = false;
+try {
+  for (let i = 0; i < 60 && !/Ready on/.test(log); i++) await sleep(1000);
+  assert.match(log, /Ready on/, '開發伺服器沒有啟動');
+
+  // 1. 安全：未帶 token 拒絕；靜態頁有 CSP
+  assert.equal((await fetch(base + '/api/data')).status, 401);
+  const home = await fetch(base + '/');
+  assert.match(home.headers.get('content-security-policy') || '', /default-src 'self'/);
+  assert.equal((await fetch(base + '/api/author', { method: 'POST', headers: { authorization: `Bearer ${TOKEN}`, 'content-type': 'text/plain' }, body: '{}' })).status, 415, 'CSRF 防護');
+
+  // 2. 觸發每日掃描
+  await fetch(`${base}/__scheduled?cron=${encodeURIComponent('0 1 * * *')}`);
+  let runs = [];
+  for (let i = 0; i < 90; i++) {
+    await sleep(2000);
+    runs = await (await get('/api/runs')).json();
+    const fetched = new Set(runs.filter((r) => r.stage === 'fetch').map((r) => r.source));
+    if (['storm', 'bt', 'bw', 'cw', 'wealth'].every((s) => fetched.has(s)) && runs.filter((r) => r.stage === 'discover').length >= 5) break;
+  }
+  await sleep(3000);
+  const data = await (await get('/api/data')).json();
+  const by = Object.fromEntries(data.hits.map((h) => [h.url, h]));
+  const v = (u) => by[u]?.verdict;
+  assert.equal(v('https://www.storm.mg/article/1001'), 'sponsored');
+  assert.equal(by['https://www.storm.mg/article/1002'], undefined, '有作者頁的記者不收錄');
+  assert.equal(v('https://www.storm.mg/article/1003'), 'suspect');
+  assert.equal(v('https://www.businesstoday.com.tw/article/category/183027/post/202612100001/'), 'sponsored');
+  assert.equal(v('https://www.businessweekly.com.tw/business/indep/1008306'), 'sponsored');
+  assert.equal(v('https://www.businessweekly.com.tw/management/indep/1008307'), 'sponsored', '探測到換頻道的廣編');
+  assert.equal(v('https://www.cw.com.tw/article/5143910'), 'sponsored');
+  assert.equal(v('https://www.cw.com.tw/article/5143909'), 'suspect');
+  assert.ok(data.hits.some((h) => h.source === 'wealth' && h.clients.includes('華南金')), '財訊靠客戶名命中');
+
+  // 3. 只讀 head：風傳媒文章頁 300 KB，實際讀取量要遠小於整頁
+  const stormFetch = runs.find((r) => r.source === 'storm' && r.stage === 'fetch');
+  assert.ok(stormFetch.stats.bytes < 3 * 150000, `風傳媒讀了 ${stormFetch.stats.bytes} bytes`);
+
+  // 4. robots.txt：每站只抓一次
+  assert.equal(hits.filter((h) => h === 'www.cw.com.tw/robots.txt').length, 1);
+
+  // 5. 第二次掃描：已抓過的不再開頁，sitemap 用 ETag 回 304
+  const before = hits.length;
+  await fetch(`${base}/__scheduled?cron=${encodeURIComponent('0 1 * * *')}`);
+  await sleep(12000);
+  const second = hits.slice(before);
+  assert.ok(!second.some((h) => h.startsWith('www.storm.mg/article/')), '第二次不應重抓風傳媒文章：' + second.join(' '));
+
+  // 6. 作者歸類 → 立即重判
+  const r = await fetch(base + '/api/author', { method: 'POST', headers: { authorization: `Bearer ${TOKEN}`, 'content-type': 'application/json' }, body: JSON.stringify({ name: '王五', status: 'journalist' }) });
+  assert.equal((await r.json()).reclassified, 1);
+  const data2 = await (await get('/api/data')).json();
+  assert.ok(!data2.hits.some((h) => h.url === 'https://www.storm.mg/article/1003'), '歸為記者後應移出');
+
+  // 7. 摘要給 AI 讀：50 行以內
+  const sum = await (await get('/api/summary')).text();
+  assert.ok(sum.split('\n').length <= 50);
+  console.log('\n--- /api/summary ---\n' + sum);
+
+  // 8. 收尾 cron
+  await fetch(`${base}/__scheduled?cron=${encodeURIComponent('0 4 * * *')}`);
+  await sleep(3000);
+  const fin = (await (await get('/api/runs')).json()).find((x) => x.stage === 'finalize');
+  assert.ok(fin, '收尾有執行');
+  console.log('\nE2E 全部通過；假網站共收到', hits.length, '個請求');
+  ok = true;
+} catch (e) {
+  console.error(e);
+  console.error('--- wrangler log (tail) ---\n' + log.slice(-4000));
+} finally {
+  try {
+    process.kill(-dev.pid, 'SIGTERM'); // 連同 npx 底下的 workerd 一起關
+  } catch {
+    /* 已結束 */
+  }
+  srv.close();
+  fs.rmSync('wrangler.e2e.jsonc', { force: true });
+  process.exit(ok ? 0 : 1);
+}

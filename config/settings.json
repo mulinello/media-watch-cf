@@ -1,0 +1,65 @@
+{
+  "windowDays": 30,
+  "retentionDays": 45,
+  "timeoutMs": 20000,
+  "minIntervalMs": 1000,
+  "maxBytes": 600000,
+  "chunkSize": 12,
+  "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0 Safari/537.36",
+  "allowedHosts": [
+    "www.storm.mg",
+    "events.storm.mg",
+    "www.businesstoday.com.tw",
+    "www.businessweekly.com.tw",
+    "www.cw.com.tw",
+    "www.wealth.com.tw"
+  ],
+  "keepEditorialIndustries": ["能源", "人壽"],
+  "autoJournalist": { "enabled": true, "minArticles": 3, "days": 30, "sources": ["storm", "bt", "bw", "cw"] },
+  "sources": {
+    "storm": {
+      "name": "風傳媒",
+      "enabled": true,
+      "newsSitemap": "https://www.storm.mg/sitemaps/1/article-news-1.xml",
+      "campaignPage": "https://www.storm.mg/special-campaign",
+      "campaignWeekday": 1,
+      "dailyMax": 500
+    },
+    "bt": {
+      "name": "今周刊",
+      "enabled": true,
+      "newsSitemap": "https://www.businesstoday.com.tw/news-sitemap.xml",
+      "dailyMax": 300
+    },
+    "bw": {
+      "name": "商業周刊",
+      "enabled": true,
+      "listPages": ["https://www.businessweekly.com.tw/"],
+      "indepChannels": ["business", "management", "international", "careers", "style", "focus"],
+      "indepSeedId": 1008305,
+      "indepProbeMax": 12,
+      "indepMissStop": 4,
+      "dailyMax": 200
+    },
+    "cw": {
+      "name": "天下雜誌",
+      "enabled": true,
+      "homePage": "https://www.cw.com.tw/",
+      "seedId": 5143907,
+      "firstRunBack": 120,
+      "probeMax": 80,
+      "missStop": 25,
+      "browserFallback": true,
+      "dailyMax": 80
+    },
+    "wealth": {
+      "name": "財訊",
+      "enabled": true,
+      "homePage": "https://www.wealth.com.tw/",
+      "useBrowser": true,
+      "dailyMax": 40
+    }
+  },
+  "browser": { "dailySecondsBudget": 480 },
+  "notify": { "line": true, "maxItems": 30 }
+}

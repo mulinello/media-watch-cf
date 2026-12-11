@@ -1,0 +1,184 @@
+// 五家競媒的抓取策略。每家兩個動作：
+//   discover(rt)      找出今天的新網址（免費來源：sitemap、首頁、編號探測），回傳 items
+//   fetch(rt, item)   取回判定需要的欄位；回傳 null 代表這個編號不存在（探測落空）
+// 新增一家媒體：在這裡加一個物件，並把網域加進 config/settings.json 的 allowedHosts。
+import { politeFetch } from '../net/http.js';
+import { renderPages, browserAvailable } from '../net/browser.js';
+import { parseArticle, parseSitemap, absLinks, decode } from '../core/parse.js';
+import { norm } from '../core/classify.js';
+
+const idNum = (u, re) => Number(u.match(re)?.[1] || 0);
+
+async function fetchArticle(rt, item, stopAt, extra = {}) {
+  const r = await politeFetch(rt, item.url, { stopAt, ...extra });
+  if (r.robots) return { robots: true };
+  if (r.status !== 200) return null;
+  return parseArticle(r.text, item.source, rt.ctx.signals);
+}
+
+// ---------- 風傳媒：news sitemap（約 2 天量）每天抓一次就不會漏 ----------
+const storm = {
+  id: 'storm',
+  async discover(rt) {
+    const s = rt.settings.sources.storm;
+    const items = [];
+    const r = await politeFetch(rt, s.newsSitemap, { conditional: 'etag:storm-sitemap', accept: 'application/xml,text/xml' });
+    if (r.status === 200) {
+      for (const x of parseSitemap(r.text)) if (/\/article\/\d+/.test(x.url)) items.push({ ...x, source: 'storm' });
+    } else if (!r.notModified) rt.warn(`sitemap HTTP ${r.status}`);
+    // 品牌專輯是 SPA，每週一次用 Browser Run 看一眼
+    const weekday = new Date(Date.now() + 8 * 3600e3).getUTCDay();
+    if (s.campaignPage && weekday === s.campaignWeekday && (await browserAvailable(rt))) {
+      try {
+        const [p] = await renderPages(rt, [s.campaignPage], { linkPattern: /events\.storm\.mg|storm\.mg\/(article|special)/ });
+        for (const l of p.links || []) {
+          if (/\.(jpe?g|png|gif|webp|svg)(\?|$)/i.test(l.url)) continue;
+          items.push({ url: l.url.split('#')[0], title: norm(l.text), date: null, source: 'storm', zone: true, prefetched: true, authorProvided: false });
+        }
+      } catch (e) {
+        rt.warn(`品牌專輯：${e.message}`);
+      }
+    }
+    return items;
+  },
+  // 作者在 <head> 的 JSON-LD；讀到 </head> 就斷線（實測整頁 780 KB，head 約 60 KB）
+  fetch: (rt, item) => fetchArticle(rt, item, /<\/head>/i),
+};
+
+// ---------- 今周刊：news-sitemap.xml 給最新 200 篇 ----------
+const BT_POST = /businesstoday\.com\.tw\/article\/category\/(\d+)\/post\/(\d{12})/;
+const bt = {
+  id: 'bt',
+  async discover(rt) {
+    const r = await politeFetch(rt, rt.settings.sources.bt.newsSitemap, { conditional: 'etag:bt-sitemap', accept: 'application/xml,text/xml' });
+    if (r.status !== 200) {
+      if (!r.notModified) rt.warn(`news-sitemap HTTP ${r.status}`);
+      return [];
+    }
+    return parseSitemap(r.text)
+      .filter((x) => BT_POST.test(x.url))
+      .map((x) => ({ ...x, source: 'bt' }));
+  },
+  fetch: (rt, item) => fetchArticle(rt, item, /<\/head>/i),
+};
+
+// ---------- 商業周刊：首頁 ＋ 廣編（/indep/）編號探測 ----------
+const BW_ART = /businessweekly\.com\.tw\/[a-z]+\/(?:blog|indep)\/(\d+)/;
+const bw = {
+  id: 'bw',
+  async discover(rt) {
+    const s = rt.settings.sources.bw;
+    const items = new Map();
+    let maxIndep = 0;
+    for (const p of s.listPages) {
+      const r = await politeFetch(rt, p);
+      if (r.status !== 200) {
+        rt.warn(`${p} HTTP ${r.status}`);
+        continue;
+      }
+      for (const u of absLinks(r.text, p, BW_ART)) {
+        items.set(u, { url: u, source: 'bw' });
+        if (/\/indep\//.test(u)) maxIndep = Math.max(maxIndep, idNum(u, BW_ART));
+      }
+    }
+    // 廣編編號連續，從上次找到的最大編號往後探測，取代 Firecrawl map 與搜尋
+    const cur = (await rt.db.getState('cursor:bw-indep'))?.id || s.indepSeedId;
+    const start = Math.max(cur, maxIndep) + 1;
+    for (let id = start; id < start + s.indepProbeMax; id++) {
+      items.set(`probe:${id}`, { url: `https://www.businessweekly.com.tw/${s.indepChannels[0]}/indep/${id}`, source: 'bw', probe: 'bw-indep', pid: id });
+    }
+    if (maxIndep > cur) await rt.db.setState('cursor:bw-indep', { id: maxIndep });
+    return [...items.values()];
+  },
+  async fetch(rt, item) {
+    const stopAt = /id=["']gtm_isAD["'][^>]*>/i;
+    if (item.probe !== 'bw-indep') return fetchArticle(rt, item, stopAt);
+    // 不知道頻道：依序試，頻道錯會轉址到 /WebSite/Error404，用 manual 轉址只看標頭不下載內容
+    for (const ch of rt.settings.sources.bw.indepChannels) {
+      const url = `https://www.businessweekly.com.tw/${ch}/indep/${item.pid}`;
+      const r = await politeFetch(rt, url, { redirect: 'manual', stopAt });
+      if (r.status === 200 && !/Error404/i.test(r.text.slice(0, 2000))) {
+        const cur = (await rt.db.getState('cursor:bw-indep'))?.id || 0;
+        if (item.pid > cur) await rt.db.setState('cursor:bw-indep', { id: item.pid });
+        return { ...parseArticle(r.text, 'bw', rt.ctx.signals), url };
+      }
+      if (r.status === 404) return null;
+    }
+    return null;
+  },
+  chunkSize: 4, // 探測一個編號最多試 6 個頻道，壓在每次 50 個外部請求以內
+};
+
+// ---------- 天下雜誌：文章編號連續，從首頁最大編號往回補到上次進度 ----------
+const CW_ART = /cw\.com\.tw\/article\/(\d+)/;
+const cwStop = () => {
+  let afterH1 = false;
+  return {
+    test(win) {
+      if (!afterH1 && /<\/h1>/i.test(win)) afterH1 = true;
+      return afterH1 && /\/author\/\d+["'][^>]*>[^<]{1,60}<\/a>/i.test(win);
+    },
+  };
+};
+const cw = {
+  id: 'cw',
+  async discover(rt) {
+    const s = rt.settings.sources.cw;
+    let homeMax = 0;
+    try {
+      const r = await politeFetch(rt, s.homePage);
+      if (r.status === 200) for (const u of absLinks(r.text, s.homePage, CW_ART)) homeMax = Math.max(homeMax, idNum(u, CW_ART));
+      else rt.warn(`首頁 HTTP ${r.status}`);
+    } catch (e) {
+      if (!e.blocked) throw e;
+      rt.warn(`首頁被擋（${e.status}），改用上次進度盲探`);
+    }
+    const saved = (await rt.db.getState('cursor:cw'))?.id;
+    const cur = saved || Math.max(s.seedId, homeMax) - s.firstRunBack;
+    const top = homeMax || cur + s.probeMax; // 首頁被擋時只能從上次進度往後盲探
+    const start = Math.max(cur, top - s.probeMax);
+    if (top - cur > s.probeMax) rt.warn(`落後 ${top - cur} 篇，只探最新 ${s.probeMax} 篇`);
+    const items = [];
+    for (let id = top; id > start; id--) items.push({ url: `https://www.cw.com.tw/article/${id}`, source: 'cw', probe: 'cw-id', pid: id });
+    if (homeMax) await rt.db.setState('cursor:cw', { id: top });
+    return items; // 新到舊，額度不夠時先處理最新的
+  },
+  fetch: (rt, item) => fetchArticle(rt, item, cwStop),
+  // 一般抓取被擋時，用 Browser Run 補（同樣會被辨識為機器流量，可能一樣被擋）
+  async fetchBlocked(rt, items) {
+    if (!rt.settings.sources.cw.browserFallback || !(await browserAvailable(rt))) return [];
+    const pages = await renderPages(rt, items.slice(0, 15).map((i) => i.url), { waitMs: 500 });
+    return pages
+      .filter((p) => p.html)
+      .map((p) => ({ item: items.find((i) => i.url === p.url), art: parseArticle(p.html, 'cw', rt.ctx.signals) }));
+  },
+};
+
+// ---------- 財訊：前台是 SPA，用 Browser Run 看首頁清單 ----------
+const WEALTH_ART = /wealth\.com\.tw\/articles\/[0-9a-f-]{36}/;
+const wealth = {
+  id: 'wealth',
+  async discover(rt) {
+    const s = rt.settings.sources.wealth;
+    let links = [];
+    if (s.useBrowser && (await browserAvailable(rt))) {
+      const [p] = await renderPages(rt, [s.homePage], { linkPattern: WEALTH_ART });
+      if (p.blocked) rt.warn(`首頁被擋 ${p.status}`);
+      links = p.links || [];
+    } else {
+      const r = await politeFetch(rt, s.homePage);
+      if (r.status === 200) links = absLinks(r.text, s.homePage, WEALTH_ART).map((url) => ({ url, text: '' }));
+      if (!links.length) rt.warn('首頁沒有文章連結（SPA 需 Browser Run）');
+    }
+    const seen = new Map();
+    for (const l of links) {
+      const url = l.url.split(/[?#]/)[0];
+      if (!seen.has(url) || (!seen.get(url).title && l.text)) seen.set(url, { url, title: norm(decode(l.text)), source: 'wealth', authorProvided: false });
+    }
+    return [...seen.values()];
+  },
+  // 財訊前台不提供作者，只拿 og 標題與摘要，靠客戶名與弱訊號判定
+  fetch: (rt, item) => fetchArticle(rt, item, /<\/head>/i).then((a) => a && { ...a, author: '', title: a.title || item.title }),
+};
+
+export const SOURCES = { storm, bt, bw, cw, wealth };

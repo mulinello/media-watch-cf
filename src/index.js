@@ -1,0 +1,134 @@
+// Worker 進入點：HTTP（儀表板 API）、cron（每日掃描與收尾）、佇列（分塊抓取）。
+import { authenticate } from './auth.js';
+import { DB } from './db.js';
+import { startScan, handleDiscover, handleFetch, reclassifyAuthor, makeRuntime } from './pipeline.js';
+import { finalize, summary } from './report.js';
+import SETTINGS from '../config/settings.json' with { type: 'json' };
+import { validateClients, clean } from './validate.js';
+
+const SEC = {
+  'x-content-type-options': 'nosniff',
+  'cache-control': 'no-store',
+  'referrer-policy': 'no-referrer',
+  'x-frame-options': 'DENY',
+};
+const json = (data, status = 200) => new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json; charset=utf-8', ...SEC } });
+const text = (t, status = 200) => new Response(t, { status, headers: { 'content-type': 'text/plain; charset=utf-8', ...SEC } });
+
+const SOURCE_IDS = Object.keys(SETTINGS.sources);
+
+async function readJson(req, maxBytes = 200000) {
+  // 只收 application/json：跨站表單送不出這種請求，等於擋掉 CSRF
+  if (!(req.headers.get('content-type') || '').startsWith('application/json')) throw Object.assign(new Error('需要 application/json'), { status: 415 });
+  const origin = req.headers.get('origin');
+  if (origin && new URL(origin).host !== new URL(req.url).host) throw Object.assign(new Error('來源不符'), { status: 403 });
+  const body = await req.text();
+  if (body.length > maxBytes) throw Object.assign(new Error('內容過大'), { status: 413 });
+  return JSON.parse(body);
+}
+
+async function api(req, env, url) {
+  const db = new DB(env.DB);
+  const p = url.pathname;
+  const m = req.method;
+  if (p === '/api/summary' && m === 'GET') return text(await summary(env));
+  if (p === '/api/data' && m === 'GET') {
+    const days = Math.min(90, Math.max(1, Number(url.searchParams.get('days')) || SETTINGS.windowDays));
+    const ctx = await db.loadContext();
+    return json({
+      hits: await db.hits({ days }),
+      pendingAuthors: await db.pendingAuthors({}),
+      clients: ctx.clients,
+      sources: Object.fromEntries(SOURCE_IDS.map((s) => [s, SETTINGS.sources[s].name])),
+    });
+  }
+  if (p === '/api/runs' && m === 'GET') return json(await db.runs(14));
+  if (p === '/api/saved' && m === 'GET') return json(await db.saved());
+  if (p === '/api/save' && m === 'POST') {
+    const b = await readJson(req);
+    const id = clean(b.id, 300);
+    if (!id) return json({ error: '缺少 id' }, 400);
+    await db.save(id, b.action === 'remove');
+    return json({ ok: true });
+  }
+  if (p === '/api/author' && m === 'POST') {
+    const b = await readJson(req);
+    const name = clean(b.name, 60);
+    if (!name || !['journalist', 'sponsored', 'reset'].includes(b.status)) return json({ error: '需要 name 與 status（journalist／sponsored／reset）' }, 400);
+    await db.setAuthor(name, b.status);
+    return json({ ok: true, reclassified: await reclassifyAuthor(env, name) });
+  }
+  if (p === '/api/clients' && m === 'GET') return json((await db.loadContext()).clients);
+  if (p === '/api/clients' && m === 'POST') {
+    const b = await readJson(req, 500000);
+    const err = validateClients(b);
+    if (err) return json({ error: err }, 400);
+    await db.setState('clients', b);
+    return json({ ok: true });
+  }
+  if (p === '/api/scan' && m === 'POST') {
+    const b = await readJson(req);
+    const only = Array.isArray(b.only) ? b.only.filter((s) => SOURCE_IDS.includes(s)) : null;
+    // 手動掃描每小時最多一次，避免誤觸造成對方網站負擔
+    const last = (await db.getState('manual-scan'))?.at || 0;
+    if (Date.now() - last < 3600e3) return json({ error: '一小時內已手動掃描過' }, 429);
+    await db.setState('manual-scan', { at: Date.now() });
+    return json({ ok: true, queued: await startScan(env, only?.length ? only : null) });
+  }
+  if (p === '/api/finalize' && m === 'POST') {
+    await readJson(req);
+    return json(await finalize(env));
+  }
+  if (p === '/api/export' && m === 'GET') {
+    const rows = await db.saved();
+    const fmt = url.searchParams.get('format');
+    if (fmt === 'csv') {
+      const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+      const head = ['媒體', '判定', '日期', '標題', '作者', '客戶', '網址'];
+      const body = rows.map((r) => [SETTINGS.sources[r.source]?.name, r.verdict, r.date, r.title, r.author, (r.clients || []).join('、'), r.url].map(esc).join(','));
+      return new Response('﻿' + [head.join(','), ...body].join('\n'), {
+        headers: { 'content-type': 'text/csv; charset=utf-8', 'content-disposition': 'attachment; filename="saved.csv"', ...SEC },
+      });
+    }
+    return text(rows.map((r) => `- ${SETTINGS.sources[r.source]?.name}｜${r.title}｜${r.author || ''}\n  ${r.url}`).join('\n'));
+  }
+  return json({ error: 'not found' }, 404);
+}
+
+export default {
+  async fetch(req, env) {
+    const url = new URL(req.url);
+    if (!url.pathname.startsWith('/api/')) return env.ASSETS ? env.ASSETS.fetch(req) : text('not found', 404);
+    const a = await authenticate(req, env);
+    if (!a.user) return json({ error: a.error }, a.status);
+    try {
+      return await api(req, env, url);
+    } catch (e) {
+      const status = e.status || (e instanceof SyntaxError ? 400 : 500);
+      if (status === 500) console.error(e);
+      return json({ error: status === 500 ? '伺服器錯誤' : e.message }, status);
+    }
+  },
+
+  async scheduled(event, env, ctx) {
+    // wrangler.jsonc：01:00 UTC（台北 09:00）掃描，04:00 UTC（台北 12:00）收尾與推播
+    if (event.cron === env.CRON_FINALIZE) ctx.waitUntil(finalize(env));
+    else ctx.waitUntil(startScan(env));
+  },
+
+  async queue(batch, env) {
+    for (const msg of batch.messages) {
+      try {
+        if (msg.body.type === 'discover') await handleDiscover(env, msg.body);
+        else if (msg.body.type === 'fetch') await handleFetch(env, msg.body);
+        msg.ack();
+      } catch (e) {
+        console.error(e);
+        // 只重試一次（max_retries），不對同一批網址反覆請求
+        msg.retry();
+      }
+    }
+  },
+};
+
+export { makeRuntime };
