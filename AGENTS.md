@@ -26,14 +26,15 @@ HTTP /api/* ─► auth.js（Cloudflare Access 或 ADMIN_TOKEN）─► index.js
 | `src/pipeline.js` | 佇列流程與設定覆寫（D1 `state.settings` 可蓋過 `config/settings.json`） |
 | `src/db.js` | D1 存取，全部參數綁定 |
 | `src/auth.js`、`src/validate.js` | 存取控制與輸入驗證 |
-| `public/` | 儀表板（純 JS，無框架） |
+| `public/` | 儀表板（純 JS 模組，無框架）。色彩字級只寫在 `tokens.css`；各分頁在 `public/js/views/`。設計檔在 Figma，節點對照與改稿規則見 `docs/設計檔對照.md` |
 
 ## 必守規則
 
 1. 免費方案限制：每次執行 50 個外部請求、10 ms CPU。任何新功能都要經過佇列切塊，不可在一次執行裡迴圈抓整站。
 2. 不偽裝、不繞過防護：不冒充 Googlebot 或 facebookexternalhit，不用代理 IP 輪替，不解驗證碼。遇到 403、429、挑戰頁就停止該來源當天的抓取。
 3. 遵守 robots.txt。天下禁止 `/search`，所以不做站內搜尋。
-4. 所有寫入儀表板的外來文字用 `textContent`，不可用 `innerHTML`。
+4. 所有寫入儀表板的外來文字用 `textContent`，不可用 `innerHTML`。樣式不得硬寫色值；手機（≤767）表格改卡片，任何寬度不得橫向捲動；沒有後端端點的按鈕不放上畫面。
+4-1. 儀表板只接受 Cloudflare Access（Google 登入）；不要為了方便加任何繞過登入的開關。本機開發用的 DEV_AUTH_EMAIL 只在 localhost 生效。
 5. 改判定規則要同步加測試到 `test/classify.test.mjs`；改到「開頁才拿得到的欄位」時，既有資料需要重判（作者歸類 API 會自動重判該作者）。
 6. 不把 `config/clients.json`、D1 匯出檔或 `/api/data` 整包讀進 AI 對話。要了解現況，呼叫 `GET /api/summary`（50 行以內純文字）。
 

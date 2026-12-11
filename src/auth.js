@@ -1,6 +1,7 @@
-// 存取控制：預設拒絕。兩種方式擇一或並用：
-//   1. Cloudflare Access（免費方案 50 人以內）：驗證 Cf-Access-Jwt-Assertion 的簽章、aud、到期時間
-//   2. ADMIN_TOKEN：給排程工具或 AI 助理用的 Bearer token（wrangler secret 設定）
+// 存取控制：預設拒絕。
+//   儀表板頁面：只接受 Cloudflare Access，登入方式設為 Google（免費方案 50 人以內）。
+//     程式自己驗證 Cf-Access-Jwt-Assertion 的簽章、aud、到期時間，並比對 ALLOWED_EMAILS。
+//   API：同上，另可用 ADMIN_TOKEN（Bearer）給排程工具或 AI 助理呼叫。
 let certCache = { at: 0, keys: [] };
 
 const b64urlToBytes = (s) => {
@@ -46,8 +47,46 @@ async function safeEqual(a, b) {
   return d === 0;
 }
 
+/** ALLOWED_EMAILS：逗號分隔，可寫完整 email 或 @網域；未設定時交給 Access 政策決定 */
+export function emailAllowed(email, list) {
+  if (!list) return true;
+  const e = String(email || '').toLowerCase();
+  return list
+    .split(',')
+    .map((x) => x.trim().toLowerCase())
+    .filter(Boolean)
+    .some((x) => (x.startsWith('@') ? e.endsWith(x) : e === x));
+}
+
+/** 儀表板頁面：只接受 Cloudflare Access（Google 登入），不接受 token */
+export async function authenticatePage(req, env) {
+  const dev = devUser(req, env);
+  if (dev) return dev;
+  if (!(env.ACCESS_TEAM_DOMAIN && env.ACCESS_AUD)) return { status: 503, error: '尚未設定 Google 登入（Cloudflare Access）' };
+  const jwt = req.headers.get('cf-access-jwt-assertion');
+  if (!jwt) return { status: 401, error: '請先以 Google 帳號登入' };
+  let user = null;
+  try {
+    user = await verifyAccessJwt(jwt, env);
+  } catch {
+    user = null;
+  }
+  if (!user) return { status: 401, error: '登入資訊無效，請重新登入' };
+  if (!emailAllowed(user, env.ALLOWED_EMAILS)) return { status: 403, error: `${user} 沒有使用權限` };
+  return { user, via: 'access' };
+}
+
+/** 本機開發專用：DEV=1 且連線來自 localhost 才生效，正式網址不可能符合 */
+function devUser(req, env) {
+  if (env.DEV !== '1' || !env.DEV_AUTH_EMAIL) return null;
+  const host = new URL(req.url).hostname;
+  return host === 'localhost' || host === '127.0.0.1' ? { user: env.DEV_AUTH_EMAIL, via: 'dev' } : null;
+}
+
 /** 回傳 { user } 或 { status, error } */
 export async function authenticate(req, env) {
+  const dev = devUser(req, env);
+  if (dev) return dev;
   const accessOn = env.ACCESS_TEAM_DOMAIN && env.ACCESS_AUD;
   const tokenOn = env.ADMIN_TOKEN && env.ADMIN_TOKEN.length >= 32;
   if (!accessOn && !tokenOn) return { status: 503, error: '尚未設定存取保護（Cloudflare Access 或 32 字元以上的 ADMIN_TOKEN）' };
@@ -55,12 +94,13 @@ export async function authenticate(req, env) {
   if (accessOn && jwt) {
     try {
       const user = await verifyAccessJwt(jwt, env);
-      if (user) return { user };
+      if (user && !emailAllowed(user, env.ALLOWED_EMAILS)) return { status: 403, error: `${user} 沒有使用權限` };
+      if (user) return { user, via: 'access' };
     } catch {
       /* 落到下一種方式 */
     }
   }
   const auth = req.headers.get('authorization') || '';
-  if (tokenOn && auth.startsWith('Bearer ') && (await safeEqual(auth.slice(7), env.ADMIN_TOKEN))) return { user: 'token' };
+  if (tokenOn && auth.startsWith('Bearer ') && (await safeEqual(auth.slice(7), env.ADMIN_TOKEN))) return { user: 'token', via: 'token' };
   return { status: 401, error: '未授權' };
 }

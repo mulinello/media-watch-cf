@@ -120,3 +120,21 @@ test('客戶名單驗證：擋掉單字名稱與格式錯誤', () => {
   assert.match(validateClients({}), /格式錯誤/);
   assert.equal(clean('王小明\n\u0000', 60), '王小明');
 });
+
+import { authenticatePage, emailAllowed } from '../src/auth.js';
+test('ALLOWED_EMAILS：完整 email 或 @網域', () => {
+  assert.equal(emailAllowed('a@gvm.com.tw', '@gvm.com.tw'), true);
+  assert.equal(emailAllowed('a@evil.com', '@gvm.com.tw, b@x.com'), false);
+  assert.equal(emailAllowed('B@x.com', '@gvm.com.tw, b@x.com'), true);
+  assert.equal(emailAllowed('any@x.com', ''), true, '未設定時交給 Access 政策');
+});
+test('儀表板頁面：沒設 Access 一律擋；沒帶 JWT 回 401；token 不能開頁面', async () => {
+  assert.equal((await authenticatePage(new Request('https://mw.example/'), { ADMIN_TOKEN: 'a'.repeat(40) })).status, 503);
+  const env = { ACCESS_TEAM_DOMAIN: 't.cloudflareaccess.com', ACCESS_AUD: 'x', ADMIN_TOKEN: 'a'.repeat(40) };
+  assert.equal((await authenticatePage(new Request('https://mw.example/', { headers: { authorization: 'Bearer ' + 'a'.repeat(40) } }), env)).status, 401);
+});
+test('開發用登入只在 localhost 生效', async () => {
+  const env = { DEV: '1', DEV_AUTH_EMAIL: 'dev@local' };
+  assert.equal((await authenticatePage(new Request('http://localhost:8787/'), env)).user, 'dev@local');
+  assert.equal((await authenticatePage(new Request('https://media-watch.example.workers.dev/'), env)).status, 503);
+});

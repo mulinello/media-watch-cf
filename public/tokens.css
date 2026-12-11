@@ -1,0 +1,63 @@
+/* 設計 token 單一來源。色票沿用遠見簡報規範（中性色＋遠見綠），其他檔案只能引用變數，不得硬寫色值。 */
+:root {
+  --c-bg: #F7F7F4;
+  --c-surface: #FFFFFF;
+  --c-ink: #151715;        /* 主標、主要按鈕底 */
+  --c-text: #3D423D;       /* 內文 */
+  --c-muted: #6B716B;      /* 次要文字 */
+  --c-line: #D5D8D2;       /* 分隔線 */
+  --c-line-strong: #9AA097;
+  --c-accent: #087A3C;     /* 淺底強調：對白底 5.6:1，可當文字 */
+  --c-accent-tint: #E1F0E4;
+  --c-bright: #86F23C;     /* 只用在深色底與焦點環外圈，不當淺底文字 */
+  --c-on-ink: #FFFFFF;
+
+  /* 判定狀態：文字一定搭配色條，不單靠顏色辨識 */
+  --c-sponsored: #B42318;
+  --c-sponsored-tint: #FCE9E7;
+  --c-exec: #1D4E89;
+  --c-exec-tint: #E5EDF7;
+  --c-suspect: #8A5A00;
+  --c-suspect-tint: #FBF1DC;
+  --c-editorial: #6B716B;
+  --c-editorial-tint: #EEEFEC;
+  --c-danger: #B42318;
+  --c-danger-tint: #FCE9E7;
+
+  --font: "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", system-ui, sans-serif;
+  --font-num: "Noto Sans TC", system-ui, sans-serif;
+
+  /* 字級三段：中字級為預設，html[data-type-scale] 切換 */
+  --text-label: 13px;
+  --text-body: 16px;
+  --text-lead: 18px;
+  --text-title: 24px;
+  --text-num: 32px;
+  --lh: 1.6;
+
+  --r-1: 2px;
+  --r-2: 4px;
+  --sp-1: 4px;
+  --sp-2: 8px;
+  --sp-3: 12px;
+  --sp-4: 16px;
+  --sp-5: 24px;
+  --sp-6: 32px;
+
+  --topbar-h: 56px; /* JS 量實際高度後覆寫 */
+  --focus: 0 0 0 2px var(--c-surface), 0 0 0 4px var(--c-accent);
+}
+html[data-type-scale="small"] {
+  --text-label: 12px;
+  --text-body: 15px;
+  --text-lead: 17px;
+  --text-title: 21px;
+  --text-num: 28px;
+}
+html[data-type-scale="large"] {
+  --text-label: 15px;
+  --text-body: 19px;
+  --text-lead: 21px;
+  --text-title: 28px;
+  --text-num: 38px;
+}

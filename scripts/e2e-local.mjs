@@ -12,8 +12,13 @@ const env = { ...process.env, WRANGLER_SEND_METRICS: 'false', NO_PROXY: '127.0.0
 const persist = '.wrangler/e2e';
 fs.rmSync(persist, { recursive: true, force: true });
 
-// 測試設定：拿掉 Browser Run 綁定（本機沒有瀏覽器），其餘與正式相同
-const cfg = fs.readFileSync('wrangler.jsonc', 'utf8').replace(/,\s*"browser":\s*\{[^}]*\}/, '');
+// 測試設定：拿掉 Browser Run 綁定（本機沒有瀏覽器）與 Access 設定（本機拿不到 Access 簽發的 JWT，
+// 改測「未設定 Access 時一律拒絕」），其餘與正式相同
+const cfg = fs.readFileSync('wrangler.jsonc', 'utf8')
+  .replace(/,\s*"browser":\s*\{[^}]*\}/, '')
+  .replace(/^\s*"ACCESS_(AUD|TEAM_DOMAIN)":.*$/gm, '')
+  .replace(/,(\s*(\/\/[^\n]*\s*)*)\}/g, '$1}');
+if (/ACCESS_(AUD|TEAM_DOMAIN)"/.test(cfg)) throw new Error('e2e 設定沒有拿掉 Access 變數');
 fs.writeFileSync('wrangler.e2e.jsonc', cfg);
 const wr = (...a) => execFileSync('npx', ['wrangler', ...a, '-c', 'wrangler.e2e.jsonc', '--persist-to', persist], { env, stdio: 'pipe' }).toString();
 
@@ -38,8 +43,12 @@ try {
 
   // 1. 安全：未帶 token 拒絕；靜態頁有 CSP
   assert.equal((await fetch(base + '/api/data')).status, 401);
+  // 儀表板未設定 Google 登入（Cloudflare Access）時，連靜態頁都不給
   const home = await fetch(base + '/');
-  assert.match(home.headers.get('content-security-policy') || '', /default-src 'self'/);
+  assert.equal(home.status, 503);
+  assert.match(await home.text(), /尚未設定 Google 登入/);
+  assert.equal((await fetch(base + '/app.css')).status, 503, '靜態檔也要登入');
+  assert.equal((await fetch(base + '/', { headers: { authorization: `Bearer ${TOKEN}` } })).status, 503, 'ADMIN_TOKEN 不能開儀表板');
   assert.equal((await fetch(base + '/api/author', { method: 'POST', headers: { authorization: `Bearer ${TOKEN}`, 'content-type': 'text/plain' }, body: '{}' })).status, 415, 'CSRF 防護');
 
   // 2. 觸發每日掃描
