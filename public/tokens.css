@@ -28,11 +28,11 @@
   --font-num: "Noto Sans TC", system-ui, sans-serif;
 
   /* 字級三段：中字級為預設，html[data-type-scale] 切換 */
-  --text-label: 12px;
-  --text-body: 14px;
-  --text-lead: 16px;
-  --text-title: 20px;
-  --text-num: 28px;
+  --text-label: 13px;
+  --text-body: 16px;
+  --text-lead: 18px;
+  --text-title: 24px;
+  --text-num: 32px;
   --lh: 1.6;
 
   --r-1: 2px;
@@ -48,16 +48,16 @@
   --focus: 0 0 0 2px var(--c-surface), 0 0 0 4px var(--c-accent);
 }
 html[data-type-scale="small"] {
-  --text-label: 11px;
-  --text-body: 13px;
-  --text-lead: 15px;
-  --text-title: 18px;
-  --text-num: 24px;
+  --text-label: 12px;
+  --text-body: 15px;
+  --text-lead: 17px;
+  --text-title: 21px;
+  --text-num: 28px;
 }
 html[data-type-scale="large"] {
-  --text-label: 14px;
-  --text-body: 17px;
-  --text-lead: 19px;
-  --text-title: 24px;
-  --text-num: 34px;
+  --text-label: 15px;
+  --text-body: 19px;
+  --text-lead: 21px;
+  --text-title: 28px;
+  --text-num: 38px;
 }

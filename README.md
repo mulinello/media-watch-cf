@@ -23,7 +23,7 @@
    5. 在應用程式頁面複製 Application Audience (AUD) Tag。Worker → Settings → Variables 新增：
       - `ACCESS_TEAM_DOMAIN`：`<team>.cloudflareaccess.com`
       - `ACCESS_AUD`：剛才的 AUD
-      - `ALLOWED_EMAILS`（選填，第二道防線）：逗號分隔，可寫完整 email 或 `@網域`
+      - `ALLOWED_EMAILS` 不必在後台設：已寫在 `wrangler.jsonc` 的 vars（預設只開放 Stephen 的帳號），要加人改那裡再部署。Access 政策的 Emails 要放同一批帳號。
    程式會自己驗證 Access 的簽章與 email，不只看標頭；Access 設錯時是擋下而不是放行。
    - ADMIN_TOKEN（選填）：給排程工具或 AI 助理呼叫 `/api/*`，Secret 內容為 32 字元以上的亂數。只能呼叫 API，不能開儀表板。
 5. LINE 推播（選用）：新增 Secret `LINE_CHANNEL_TOKEN` 與 `LINE_USER_ID`。

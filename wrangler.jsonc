@@ -18,8 +18,11 @@
     "crons": ["0 1 * * *", "0 4 * * *"]
   },
   "vars": {
-    "CRON_FINALIZE": "0 4 * * *"
-    // ACCESS_TEAM_DOMAIN、ACCESS_AUD、ALLOWED_EMAILS 在 Cloudflare 後台設定；ADMIN_TOKEN、LINE_* 用 secret
+    "CRON_FINALIZE": "0 4 * * *",
+    // 可登入儀表板的 Google 帳號，逗號分隔，可寫完整 email 或 @網域。要加人改這裡再部署
+    // （每次部署會以這裡為準，後台改的值會被覆蓋）。Access 政策也要同步加入同一批帳號。
+    "ALLOWED_EMAILS": "stephench.tsai@gmail.com"
+    // ACCESS_TEAM_DOMAIN、ACCESS_AUD 在 Cloudflare 後台設定；ADMIN_TOKEN、LINE_* 用 secret
   },
   "d1_databases": [
     {

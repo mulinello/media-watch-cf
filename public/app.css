@@ -37,12 +37,12 @@ svg.i { width: 16px; height: 16px; flex: none; }
 .scale { display: inline-flex; border: 1px solid var(--c-text); border-radius: var(--r-2); }
 .scale button {
   all: unset; cursor: pointer; display: inline-flex; align-items: center; justify-content: center;
-  width: 28px; height: 28px; color: var(--c-line);
+  width: 32px; height: 32px; color: var(--c-line);
 }
 .scale button[aria-pressed="true"] { background: var(--c-on-ink); color: var(--c-ink); }
-.scale button:nth-child(1) { font-size: 11px; }
-.scale button:nth-child(2) { font-size: 14px; }
-.scale button:nth-child(3) { font-size: 17px; }
+.scale button:nth-child(1) { font-size: 12px; }
+.scale button:nth-child(2) { font-size: 16px; }
+.scale button:nth-child(3) { font-size: 20px; }
 .user { font-size: var(--text-label); color: var(--c-line-strong); max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .user a { color: var(--c-line); }
 .icon-btn.menu-btn { display: none; }
@@ -57,7 +57,7 @@ h3 { font-size: var(--text-lead); color: var(--c-ink); margin: var(--sp-5) 0 var
 /* 按鈕：淺底主要按鈕用近黑配白字 */
 .btn {
   display: inline-flex; align-items: center; gap: var(--sp-1);
-  padding: 0 var(--sp-3); height: 32px; border-radius: var(--r-2);
+  padding: 0 var(--sp-3); min-height: 36px; border-radius: var(--r-2);
   border: 1px solid var(--c-line-strong); background: var(--c-surface); color: var(--c-ink);
   font: inherit; cursor: pointer; white-space: nowrap;
 }
@@ -90,14 +90,14 @@ h3 { font-size: var(--text-lead); color: var(--c-ink); margin: var(--sp-5) 0 var
 /* 篩選列 */
 .filters { display: flex; flex-wrap: wrap; gap: var(--sp-2); align-items: center; margin-bottom: var(--sp-3); }
 .filters select, .filters input, td input, .field {
-  height: 32px; padding: 0 var(--sp-2); font: inherit; color: var(--c-ink);
+  min-height: 36px; padding: 0 var(--sp-2); font: inherit; color: var(--c-ink);
   border: 1px solid var(--c-line-strong); border-radius: var(--r-2); background: var(--c-surface);
 }
 .filters input[type="search"] { min-width: 220px; flex: 1 1 220px; max-width: 360px; }
 .filters .spacer { flex: 1; }
 .filters h3 { margin: 0; }
 .seg { display: inline-flex; border: 1px solid var(--c-line-strong); border-radius: var(--r-2); overflow: hidden; }
-.seg button { all: unset; cursor: pointer; padding: 0 var(--sp-3); height: 30px; line-height: 30px; color: var(--c-text); }
+.seg button { all: unset; cursor: pointer; padding: 0 var(--sp-3); height: 34px; line-height: 34px; color: var(--c-text); }
 .seg button[aria-pressed="true"] { background: var(--c-ink); color: var(--c-on-ink); }
 
 /* 表格 */
