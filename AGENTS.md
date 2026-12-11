@@ -26,7 +26,7 @@ HTTP /api/* ─► auth.js（Cloudflare Access 或 ADMIN_TOKEN）─► index.js
 | `src/pipeline.js` | 佇列流程與設定覆寫（D1 `state.settings` 可蓋過 `config/settings.json`） |
 | `src/db.js` | D1 存取，全部參數綁定 |
 | `src/auth.js`、`src/validate.js` | 存取控制與輸入驗證 |
-| `public/` | 儀表板（純 JS 模組，無框架）。色彩字級只寫在 `tokens.css`；各分頁在 `public/js/views/` |
+| `public/` | 儀表板（純 JS 模組，無框架）。色彩字級只寫在 `tokens.css`；各分頁在 `public/js/views/`。設計檔在 Figma，節點對照與改稿規則見 `docs/設計檔對照.md` |
 
 ## 必守規則
 
