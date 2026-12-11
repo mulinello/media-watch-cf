@@ -21,8 +21,10 @@
     "CRON_FINALIZE": "0 4 * * *",
     // 可登入儀表板的 Google 帳號，逗號分隔，可寫完整 email 或 @網域。要加人改這裡再部署
     // （每次部署會以這裡為準，後台改的值會被覆蓋）。Access 政策也要同步加入同一批帳號。
-    "ALLOWED_EMAILS": "stephench.tsai@gmail.com"
-    // ACCESS_TEAM_DOMAIN、ACCESS_AUD 在 Cloudflare 後台設定；ADMIN_TOKEN、LINE_* 用 secret
+    "ALLOWED_EMAILS": "stephench.tsai@gmail.com",
+    // Access 應用程式「media-watch - Cloudflare Workers」的 AUD 標籤（公開值，不是 secret）
+    "ACCESS_AUD": "93430f15ff91a4de1f944f4691793287cef6fef2f8ef197b07a31d75910ed7d3"
+    // ACCESS_TEAM_DOMAIN（<team>.cloudflareaccess.com）待補進此處；未設定時儀表板回 503，不會放行。ADMIN_TOKEN、LINE_* 用 secret
   },
   "d1_databases": [
     {
