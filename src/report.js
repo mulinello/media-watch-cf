@@ -79,3 +79,40 @@ export async function summary(env) {
   if (rep) out.push(`上次日報：${rep.at}，${rep.count} 篇`);
   return out.slice(0, 50).join('\n');
 }
+
+/** 儀表板首頁「今天要處理」：今日新增、待判定作者、各家今日執行狀態 */
+export async function overview(env) {
+  const rt = await makeRuntime(env);
+  const { db, settings } = rt;
+  const day = today();
+  const dayStart = new Date(`${day}T00:00:00+08:00`).toISOString();
+  const fresh = await db.newSince(dayStart);
+  const pending = await db.pendingAuthors({ limit: 200 });
+  const runs = (await db.runs(1)).filter((r) => r.day === day);
+  const sources = {};
+  for (const s of Object.keys(settings.sources)) {
+    const rs = runs.filter((r) => r.source === s);
+    const sum = (k) => rs.filter((r) => r.stage === 'fetch').reduce((a, r) => a + (r.stats[k] || 0), 0);
+    const disc = rs.find((r) => r.stage === 'discover');
+    sources[s] = {
+      name: settings.sources[s].name,
+      ran: rs.length > 0,
+      listed: disc?.stats.listed ?? null,
+      fresh: disc?.stats.fresh ?? null,
+      stored: sum('stored'),
+      kept: sum('kept'),
+      errors: sum('errors'),
+      blocked: !!(await db.getState(`blocked:${s}:${day}`)),
+      warnings: rs.flatMap((r) => r.warnings).slice(0, 5),
+    };
+  }
+  const browser = (await db.getState(`browser:${new Date().toISOString().slice(0, 10)}`))?.seconds || 0;
+  return {
+    day,
+    fresh: { sponsored: fresh.filter((h) => h.verdict === 'sponsored'), exec: fresh.filter((h) => h.verdict === 'exec'), suspect: fresh.filter((h) => h.verdict === 'suspect').length },
+    pendingAuthors: pending.length,
+    sources,
+    browser: { used: browser, budget: settings.browser?.dailySecondsBudget ?? 480 },
+    report: await db.getState('report:last'),
+  };
+}

@@ -13,9 +13,19 @@
    - Deploy command：`npm run deploy`
    - Root directory：`/`
 3. 按 Deploy。部署腳本會自動建立 D1 資料庫 `media-watch`、佇列 `media-watch-jobs`，並套用資料表。若建置紀錄出現權限錯誤，到 Storage & Databases 手動建立同名的 D1 與 Queue 後再按一次 Retry deployment。
-4. 設定登入保護（擇一，建議兩個都設）：
-   - Cloudflare Access：Worker → Settings → Domains & Routes → workers.dev 那一列選 Enable Cloudflare Access，允許你的 email。啟用後畫面會顯示 AUD 與團隊網域（`xxx.cloudflareaccess.com`），填到 Worker 的 Settings → Variables：`ACCESS_AUD`、`ACCESS_TEAM_DOMAIN`。程式會驗證 Access 的簽章，不只看標頭。
-   - ADMIN_TOKEN：Worker → Settings → Variables and Secrets → 新增 Secret `ADMIN_TOKEN`，內容為 32 字元以上的亂數。給 AI 助理或排程工具呼叫 API 用。
+4. 設定 Google 帳號登入（儀表板沒設好前一律回 503，看不到任何資料）：
+   1. Cloudflare 後台 Zero Trust → Settings → Team name and domain，記下團隊名稱（`<team>.cloudflareaccess.com`）。
+   2. [Google Cloud Console](https://console.cloud.google.com/) 開一個專案 → APIs & Services → Credentials → 設定 OAuth 同意畫面 → Create OAuth client，類型 Web application。
+      - Authorized JavaScript origins：`https://<team>.cloudflareaccess.com`
+      - Authorized redirect URIs：`https://<team>.cloudflareaccess.com/cdn-cgi/access/callback`
+   3. Zero Trust → Integrations → Identity providers → Add new identity provider → Google，貼上 Client ID 與 Client secret，存檔後按 Test 確認。
+   4. Worker → Settings → Domains & Routes → workers.dev 那一列選 Enable Cloudflare Access。到 Zero Trust → Access → Applications 找到這個應用程式：Login methods 只勾 Google；Policy 設 Include → Emails（或 Emails ending in `@公司網域`）。
+   5. 在應用程式頁面複製 Application Audience (AUD) Tag。Worker → Settings → Variables 新增：
+      - `ACCESS_TEAM_DOMAIN`：`<team>.cloudflareaccess.com`
+      - `ACCESS_AUD`：剛才的 AUD
+      - `ALLOWED_EMAILS`（選填，第二道防線）：逗號分隔，可寫完整 email 或 `@網域`
+   程式會自己驗證 Access 的簽章與 email，不只看標頭；Access 設錯時是擋下而不是放行。
+   - ADMIN_TOKEN（選填）：給排程工具或 AI 助理呼叫 `/api/*`，Secret 內容為 32 字元以上的亂數。只能呼叫 API，不能開儀表板。
 5. LINE 推播（選用）：新增 Secret `LINE_CHANNEL_TOKEN` 與 `LINE_USER_ID`。
 6. 第一次掃描：開儀表板按「立即掃描」，約 10 分鐘後重新整理；或等隔天 09:00 自動執行。
 
@@ -25,7 +35,7 @@
 
 | 網址 | 用途 |
 |---|---|
-| `/` | 儀表板：監控、已收藏、作者名冊、客戶名單、執行紀錄 |
+| `/` | 儀表板（需 Google 登入）：今日待辦、監控、作者名冊、客戶名單、已收藏、執行紀錄 |
 | `GET /api/summary` | 給 AI 讀的精簡摘要（50 行以內） |
 | `GET /api/runs` | 近 14 天每家每階段的執行紀錄與警告 |
 

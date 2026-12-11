@@ -5,16 +5,26 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
 <title>競媒廣編雷達</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/tokens.css">
 <link rel="stylesheet" href="/app.css">
+<script src="/js/boot.js"></script>
 </head>
 <body>
-<header>
-  <h1>競媒廣編雷達</h1>
-  <span class="meta" id="meta"></span>
-  <nav id="tabs"></nav>
-  <button class="btn" id="scanBtn" type="button">立即掃描</button>
+<header class="topbar" id="topbar">
+  <button class="icon-btn menu-btn" id="menuBtn" type="button" aria-label="開啟選單" aria-expanded="false" aria-controls="nav"></button>
+  <div class="brand">競媒廣編雷達<span class="day num" id="day"></span></div>
+  <nav class="nav" id="nav" aria-label="主要分頁"></nav>
+  <div class="tools">
+    <div class="scale" role="group" aria-label="字級">
+      <button type="button" data-scale="small" aria-label="小字級">A</button>
+      <button type="button" data-scale="" aria-label="中字級">A</button>
+      <button type="button" data-scale="large" aria-label="大字級">A</button>
+    </div>
+    <span class="user" id="user"></span>
+  </div>
 </header>
-<main id="main"></main>
-<script src="/app.js" type="module"></script>
+<main id="main" tabindex="-1"></main>
+<script src="/js/main.js" type="module"></script>
 </body>
 </html>

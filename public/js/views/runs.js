@@ -1,0 +1,38 @@
+// 執行紀錄：近 14 天每家每階段的數字與警告，排查被擋或漏抓用
+import { el, td, table, empty } from '../dom.js';
+import { api } from '../api.js';
+
+const STAGE = { discover: '找新網址', fetch: '抓取判定', finalize: '收尾日報' };
+const KEYS = { listed: '清單', fresh: '新網址', items: '處理', stored: '寫入', kept: '收錄', miss: '不存在', errors: '錯誤', requests: '請求', bytes: '下載量', browserSeconds: '瀏覽器秒數', autoJournalist: '自動歸記者', pruned: '清除', line: 'LINE' };
+
+const fmt = (stats) =>
+  Object.entries(stats)
+    .filter(([k]) => KEYS[k])
+    .map(([k, v]) => `${KEYS[k]} ${k === 'bytes' ? `${Math.round(v / 1024)} KB` : v}`)
+    .join('　');
+
+export default async function runs() {
+  const rows = await api('/api/runs');
+  const head = el('h2', {}, '執行紀錄（近 14 天）');
+  if (!rows.length) return el('div', {}, head, empty('還沒有執行紀錄', '每日 09:00 自動掃描後會出現在這裡。'));
+  const names = { storm: '風傳媒', bt: '今周刊', bw: '商業周刊', cw: '天下雜誌', wealth: '財訊', '*': '全部' };
+  return el(
+    'div',
+    {},
+    head,
+    table(
+      ['日期', '媒體', '階段', '數字', '警告'],
+      rows.map((r) =>
+        el(
+          'tr',
+          {},
+          td('日期', el('span', { class: 'num' }, `${r.day} ${new Date(r.at).toLocaleTimeString('zh-TW', { timeZone: 'Asia/Taipei', hour: '2-digit', minute: '2-digit', hour12: false })}`), 'nowrap'),
+          td('媒體', names[r.source] || r.source, 'nowrap'),
+          td('階段', STAGE[r.stage] || r.stage, 'nowrap'),
+          td('數字', el('span', { class: 'num' }, fmt(r.stats) || '—')),
+          td('警告', r.warnings.length ? el('span', { class: 'inline-msg error' }, r.warnings.join('；')) : '—')
+        )
+      )
+    )
+  );
+}

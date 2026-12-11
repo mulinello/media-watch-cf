@@ -86,7 +86,12 @@ export function parseArticle(html, source, signals) {
   let author = norm(authorName(ld.author)) || meta(html, 'author') || meta(html, 'article:author');
   if (source === 'cw' && (!author || /天下雜誌/.test(author))) author = cwByline(html) || author;
   const date =
-    ld.datePublished || meta(html, 'article:published_time') || meta(html, 'pubdate') || meta(html, 'publish-date') || null;
+    ld.datePublished ||
+    meta(html, 'article:published_time') ||
+    meta(html, 'pubdate') ||
+    meta(html, 'publish-date') ||
+    html.match(/<time[^>]+datetime=["']([^"']+)["']/i)?.[1] ||
+    null;
   const summary = norm(ld.description || meta(html, 'og:description') || meta(html, 'description')).slice(0, 300);
   const bodyRaw = ld.articleBody || html.match(/<article[\s\S]*?<\/article>/i)?.[0] || '';
   const body = strip(bodyRaw).slice(0, 20000);

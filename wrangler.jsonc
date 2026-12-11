@@ -11,7 +11,7 @@
   "assets": {
     "directory": "./public",
     "binding": "ASSETS",
-    "run_worker_first": ["/api/*"]
+    "run_worker_first": true
   },
   "triggers": {
     // 01:00 UTC = 台北 09:00 掃描；04:00 UTC = 台北 12:00 收尾、日報、LINE
@@ -19,7 +19,7 @@
   },
   "vars": {
     "CRON_FINALIZE": "0 4 * * *"
-    // ACCESS_TEAM_DOMAIN、ACCESS_AUD 在 Cloudflare 後台設定；ADMIN_TOKEN、LINE_* 用 wrangler secret
+    // ACCESS_TEAM_DOMAIN、ACCESS_AUD、ALLOWED_EMAILS 在 Cloudflare 後台設定；ADMIN_TOKEN、LINE_* 用 secret
   },
   "d1_databases": [
     {

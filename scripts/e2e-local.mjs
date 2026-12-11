@@ -38,8 +38,12 @@ try {
 
   // 1. 安全：未帶 token 拒絕；靜態頁有 CSP
   assert.equal((await fetch(base + '/api/data')).status, 401);
+  // 儀表板未設定 Google 登入（Cloudflare Access）時，連靜態頁都不給
   const home = await fetch(base + '/');
-  assert.match(home.headers.get('content-security-policy') || '', /default-src 'self'/);
+  assert.equal(home.status, 503);
+  assert.match(await home.text(), /尚未設定 Google 登入/);
+  assert.equal((await fetch(base + '/app.css')).status, 503, '靜態檔也要登入');
+  assert.equal((await fetch(base + '/', { headers: { authorization: `Bearer ${TOKEN}` } })).status, 503, 'ADMIN_TOKEN 不能開儀表板');
   assert.equal((await fetch(base + '/api/author', { method: 'POST', headers: { authorization: `Bearer ${TOKEN}`, 'content-type': 'text/plain' }, body: '{}' })).status, 415, 'CSRF 防護');
 
   // 2. 觸發每日掃描

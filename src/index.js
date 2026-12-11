@@ -1,8 +1,8 @@
 // Worker 進入點：HTTP（儀表板 API）、cron（每日掃描與收尾）、佇列（分塊抓取）。
-import { authenticate } from './auth.js';
+import { authenticate, authenticatePage } from './auth.js';
 import { DB } from './db.js';
 import { startScan, handleDiscover, handleFetch, reclassifyAuthor, makeRuntime } from './pipeline.js';
-import { finalize, summary } from './report.js';
+import { finalize, summary, overview } from './report.js';
 import SETTINGS from '../config/settings.json' with { type: 'json' };
 import { validateClients, clean } from './validate.js';
 
@@ -14,6 +14,21 @@ const SEC = {
 };
 const json = (data, status = 200) => new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json; charset=utf-8', ...SEC } });
 const text = (t, status = 200) => new Response(t, { status, headers: { 'content-type': 'text/plain; charset=utf-8', ...SEC } });
+
+const PAGE_HEADERS = {
+  'content-security-policy':
+    "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+  'x-content-type-options': 'nosniff',
+  'referrer-policy': 'no-referrer',
+  'x-robots-tag': 'noindex, nofollow',
+  'permissions-policy': 'camera=(), microphone=(), geolocation=()',
+};
+function deniedPage(a) {
+  const msg = { 401: '請先以 Google 帳號登入。', 403: '這個帳號沒有使用權限，請聯絡管理者加入名單。', 503: '系統尚未設定 Google 登入。' }[a.status] || a.error;
+  const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+  const html = `<!doctype html><html lang="zh-Hant-TW"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>競媒廣編雷達</title><body style="font-family:system-ui,sans-serif;padding:48px;color:#151715;background:#F7F7F4"><h1 style="font-size:20px">競媒廣編雷達</h1><p>${esc(msg)}</p><p style="color:#6B716B;font-size:14px">${esc(a.error)}</p><p><a href="/cdn-cgi/access/logout">換一個帳號登入</a></p></body></html>`;
+  return new Response(html, { status: a.status, headers: { 'content-type': 'text/html; charset=utf-8', ...SEC, 'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'" } });
+}
 
 const SOURCE_IDS = Object.keys(SETTINGS.sources);
 
@@ -42,6 +57,7 @@ async function api(req, env, url) {
       sources: Object.fromEntries(SOURCE_IDS.map((s) => [s, SETTINGS.sources[s].name])),
     });
   }
+  if (p === '/api/overview' && m === 'GET') return json(await overview(env));
   if (p === '/api/runs' && m === 'GET') return json(await db.runs(14));
   if (p === '/api/saved' && m === 'GET') return json(await db.saved());
   if (p === '/api/save' && m === 'POST') {
@@ -98,10 +114,19 @@ async function api(req, env, url) {
 export default {
   async fetch(req, env) {
     const url = new URL(req.url);
-    if (!url.pathname.startsWith('/api/')) return env.ASSETS ? env.ASSETS.fetch(req) : text('not found', 404);
+    if (!url.pathname.startsWith('/api/')) {
+      // 儀表板本身也要登入才看得到：靜態檔一律先過這裡（wrangler.jsonc run_worker_first: true）
+      const a = await authenticatePage(req, env);
+      if (!a.user) return deniedPage(a);
+      const res = env.ASSETS ? await env.ASSETS.fetch(req) : text('not found', 404);
+      const out = new Response(res.body, res);
+      for (const [k, v] of Object.entries(PAGE_HEADERS)) out.headers.set(k, v);
+      return out;
+    }
     const a = await authenticate(req, env);
     if (!a.user) return json({ error: a.error }, a.status);
     try {
+      if (url.pathname === '/api/me' && req.method === 'GET') return json({ user: a.user, via: a.via });
       return await api(req, env, url);
     } catch (e) {
       const status = e.status || (e instanceof SyntaxError ? 400 : 500);
