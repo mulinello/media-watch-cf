@@ -12,8 +12,13 @@ const env = { ...process.env, WRANGLER_SEND_METRICS: 'false', NO_PROXY: '127.0.0
 const persist = '.wrangler/e2e';
 fs.rmSync(persist, { recursive: true, force: true });
 
-// 測試設定：拿掉 Browser Run 綁定（本機沒有瀏覽器），其餘與正式相同
-const cfg = fs.readFileSync('wrangler.jsonc', 'utf8').replace(/,\s*"browser":\s*\{[^}]*\}/, '');
+// 測試設定：拿掉 Browser Run 綁定（本機沒有瀏覽器）與 Access 設定（本機拿不到 Access 簽發的 JWT，
+// 改測「未設定 Access 時一律拒絕」），其餘與正式相同
+const cfg = fs.readFileSync('wrangler.jsonc', 'utf8')
+  .replace(/,\s*"browser":\s*\{[^}]*\}/, '')
+  .replace(/^\s*"ACCESS_(AUD|TEAM_DOMAIN)":.*$/gm, '')
+  .replace(/,(\s*(\/\/[^\n]*\s*)*)\}/g, '$1}');
+if (/ACCESS_(AUD|TEAM_DOMAIN)"/.test(cfg)) throw new Error('e2e 設定沒有拿掉 Access 變數');
 fs.writeFileSync('wrangler.e2e.jsonc', cfg);
 const wr = (...a) => execFileSync('npx', ['wrangler', ...a, '-c', 'wrangler.e2e.jsonc', '--persist-to', persist], { env, stdio: 'pipe' }).toString();
 
