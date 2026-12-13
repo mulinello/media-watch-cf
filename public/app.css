@@ -64,6 +64,8 @@ h3 { font-size: var(--text-lead); color: var(--c-ink); margin: var(--sp-5) 0 var
 .btn:hover { border-color: var(--c-ink); }
 .btn.primary { background: var(--c-ink); border-color: var(--c-ink); color: var(--c-on-ink); }
 .btn[disabled] { opacity: .5; cursor: not-allowed; }
+a.btn { text-decoration: none; }
+.table tr.total td { border-top: 2px solid var(--c-ink); font-weight: 600; }
 .icon-btn { all: unset; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; color: var(--c-line-strong); }
 .icon-btn .on { display: none; }
 .icon-btn[aria-pressed="true"] { color: var(--c-accent); }
