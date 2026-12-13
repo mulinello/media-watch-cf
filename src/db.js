@@ -142,6 +142,31 @@ export class DB {
       .all();
     return results;
   }
+  /** 總覽用：某日之後的帳本列（含未辨識廣告主的列） */
+  async ledgerSince(since, limit = 20000) {
+    const { results } = await this.d1
+      .prepare("SELECT article_id, advertiser, is_client, industry, source, verdict, date, month FROM ledger WHERE substr(COALESCE(date, month || '-01'), 1, 10) >= ? LIMIT ?")
+      .bind(since, limit)
+      .all();
+    return results;
+  }
+  /** 每家廣告主全庫的首末出現日 */
+  async advertiserSpans() {
+    const { results } = await this.d1
+      .prepare("SELECT advertiser, MAX(is_client) AS is_client, MIN(COALESCE(date, month || '-01')) AS first, MAX(COALESCE(date, month || '-01')) AS last FROM ledger WHERE advertiser <> '' GROUP BY advertiser LIMIT 5000")
+      .all();
+    return results;
+  }
+  /** 系統開始收錄的日期：第一次算出後存進 state，文章過期刪除後也不會往後跑 */
+  async coverageStart() {
+    const saved = await this.getState('coverage:start');
+    if (saved?.day) return saved.day;
+    const r = await this.d1.prepare('SELECT MIN(first_seen) AS t FROM articles').first();
+    if (!r?.t) return null;
+    const day = new Date(Date.parse(r.t) + 8 * 3600e3).toISOString().slice(0, 10);
+    await this.setState('coverage:start', { day });
+    return day;
+  }
   async ledgerArticles(advertiser, limit = 100) {
     const { results } = await this.d1
       .prepare('SELECT source, verdict, date, month, title, url FROM ledger WHERE advertiser = ? ORDER BY COALESCE(date, month) DESC LIMIT ?')
