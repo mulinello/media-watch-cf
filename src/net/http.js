@@ -98,7 +98,8 @@ export async function readUntil(res, stopAt, maxBytes, ac) {
     const chunk = dec.decode(value, { stream: true });
     const from = Math.max(0, text.length - 256);
     text += chunk;
-    if ((stopAt && stopAt.test(text.slice(from))) || read >= maxBytes) {
+    // 第二個參數給有狀態比對器用（例如讀完 head 後要看作者決定是否續讀內文）；RegExp.test 會忽略它
+    if ((stopAt && stopAt.test(text.slice(from), text)) || read >= maxBytes) {
       try {
         await reader.cancel();
       } catch {

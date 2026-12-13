@@ -1,7 +1,8 @@
 // Worker 進入點：HTTP（儀表板 API）、cron（每日掃描與收尾）、佇列（分塊抓取）。
 import { authenticate, authenticatePage } from './auth.js';
 import { DB } from './db.js';
-import { startScan, handleDiscover, handleFetch, reclassifyAuthor, makeRuntime } from './pipeline.js';
+import { startScan, handleDiscover, handleFetch, reclassifyAuthor, makeRuntime, startReclassify, handleReclassify } from './pipeline.js';
+import { summarizeAdvertisers } from './core/advertisers.js';
 import { finalize, summary, overview } from './report.js';
 import SETTINGS from '../config/settings.json' with { type: 'json' };
 import { validateClients, clean } from './validate.js';
@@ -80,7 +81,21 @@ async function api(req, env, url) {
     const err = validateClients(b);
     if (err) return json({ error: err }, 400);
     await db.setState('clients', b);
-    return json({ ok: true });
+    // 客戶名單影響產業標籤與廣告主歸戶，存檔後自動重判全庫
+    return json({ ok: true, reclassify: await startReclassify(env, '客戶名單更新') });
+  }
+  if (p === '/api/reclassify' && m === 'GET') return json((await db.getState('reclassify')) || { status: 'idle' });
+  if (p === '/api/reclassify' && m === 'POST') {
+    await readJson(req);
+    return json(await startReclassify(env, '手動重判'));
+  }
+  if (p === '/api/advertisers' && m === 'GET') {
+    return json({ advertisers: summarizeAdvertisers(await db.ledgerGroups()), sources: Object.fromEntries(SOURCE_IDS.map((s) => [s, SETTINGS.sources[s].name])) });
+  }
+  if (p === '/api/advertiser' && m === 'GET') {
+    const name = clean(url.searchParams.get('name'), 80);
+    if (!name) return json({ error: '缺少 name' }, 400);
+    return json(await db.ledgerArticles(name));
   }
   if (p === '/api/scan' && m === 'POST') {
     const b = await readJson(req);
@@ -146,6 +161,7 @@ export default {
       try {
         if (msg.body.type === 'discover') await handleDiscover(env, msg.body);
         else if (msg.body.type === 'fetch') await handleFetch(env, msg.body);
+        else if (msg.body.type === 'reclassify') await handleReclassify(env, msg.body);
         msg.ack();
       } catch (e) {
         console.error(e);

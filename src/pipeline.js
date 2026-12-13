@@ -4,6 +4,7 @@ import SETTINGS from '../config/settings.json' with { type: 'json' };
 import { DB } from './db.js';
 import { SOURCES } from './sources/index.js';
 import { classify, shouldKeep, gate, inWindow, idOf } from './core/classify.js';
+import { advertisersOf, clientIndex } from './core/advertisers.js';
 
 export const today = () => new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 10); // 台北日期
 
@@ -143,13 +144,16 @@ function build(rt, item, art) {
   if (item.source === 'bw') merged.zone = false; // 商周 /indep/ 不一定是廣編，只信 gtm_isAD
   if (gate(merged)) return null;
   if (!inWindow(merged.date, rt.settings.windowDays)) return null;
-  const c = classify(merged, rt.ctx);
-  return {
-    ...merged,
-    id: idOf(merged.url),
-    ...c,
-    kept: shouldKeep(c, rt.settings),
-  };
+  return judge(rt, { ...merged, id: idOf(merged.url) });
+}
+
+/** 判定＋收錄＋廣告主歸戶；抓取與重判共用 */
+function judge(rt, item) {
+  const c = classify(item, rt.ctx);
+  const out = { ...item, ...c, kept: shouldKeep(c, rt.settings) };
+  rt.idx ||= clientIndex(rt.ctx.clients);
+  out.advertisers = advertisersOf(out, rt.ctx, rt.idx);
+  return out;
 }
 
 /** 作者歸類後重判他的既有文章 */
@@ -157,10 +161,35 @@ export async function reclassifyAuthor(env, name) {
   const rt = await makeRuntime(env);
   rt.ctx = await rt.db.loadContext();
   const rows = await rt.db.articlesByAuthor(name);
-  const out = rows.map((r) => {
-    const c = classify(r, rt.ctx);
-    return { ...r, ...c, kept: shouldKeep(c, rt.settings) };
-  });
+  const out = rows.map((r) => judge(rt, r));
   await rt.db.upsertMany(out);
   return out.length;
+}
+
+// ---------- 全庫重判：改了客戶名單或判定規則後，用佇列分批重判所有文章 ----------
+// 每批 25 篇，壓在免費方案每次 10 ms CPU 以內；一批做完再排下一批。
+const RECLASSIFY_BATCH = 25;
+export async function startReclassify(env, reason) {
+  const db = new DB(env.DB);
+  const st = await db.getState('reclassify');
+  if (st?.status === 'running' && Date.now() - Date.parse(st.updatedAt) < 15 * 60e3) return { already: true, ...st };
+  const total = await db.countArticles();
+  const s = { status: 'running', reason, total, done: 0, changed: 0, startedAt: new Date().toISOString(), updatedAt: new Date().toISOString() };
+  await db.setState('reclassify', s);
+  await env.QUEUE.send({ type: 'reclassify', after: '' });
+  return s;
+}
+
+export async function handleReclassify(env, { after }) {
+  const rt = await makeRuntime(env);
+  rt.ctx = await rt.db.loadContext();
+  const rows = await rt.db.articlesAfter(after || '', RECLASSIFY_BATCH);
+  const out = rows.map((r) => judge(rt, r));
+  await rt.db.upsertMany(out);
+  const changed = out.filter((r, i) => r.verdict !== rows[i].verdict || r.kept !== rows[i].kept).length;
+  const st = (await rt.db.getState('reclassify')) || {};
+  const done = rows.length < RECLASSIFY_BATCH;
+  await rt.db.setState('reclassify', { ...st, done: (st.done || 0) + rows.length, changed: (st.changed || 0) + changed, status: done ? 'done' : 'running', updatedAt: new Date().toISOString() });
+  if (!done) await env.QUEUE.send({ type: 'reclassify', after: rows[rows.length - 1].id });
+  else await rt.db.logRun(today(), '*', 'reclassify', { total: (st.done || 0) + rows.length, changed: (st.changed || 0) + changed, reason: st.reason }, []);
 }

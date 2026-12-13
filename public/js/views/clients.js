@@ -81,9 +81,9 @@ export default async function clients() {
     saveBtn.disabled = true;
     try {
       data.industries.forEach((ind) => ind.clients.forEach((c) => (c.name = c.name.trim())));
-      await api('/api/clients', data);
+      const r = await api('/api/clients', data);
       dirty = false;
-      msg.replaceChildren(el('div', { class: 'notice ok' }, '已儲存，下次掃描生效。'));
+      msg.replaceChildren(el('div', { class: 'notice ok' }, `已儲存。正在重判全部 ${r.reclassify?.total ?? ''} 篇文章，產業標籤與廣告主約數分鐘內更新。`));
     } catch (e) {
       console.error('客戶名單儲存失敗', e);
       msg.replaceChildren(el('div', { class: 'notice error', role: 'alert' }, `儲存失敗：${e.message}`));
@@ -95,6 +95,41 @@ export default async function clients() {
     if (dirty) e.preventDefault();
   });
   draw();
+  // 全庫重判：改了判定規則或想確認標籤一致時手動觸發；客戶名單存檔時會自動執行
+  const reStatus = el('span', { class: 'inline-msg', role: 'status' });
+  const reBtn = el('button', { type: 'button', class: 'btn' }, icon('refresh'), '重判全部文章');
+  const showRe = (st) => {
+    if (!st || st.status === 'idle') reStatus.textContent = '';
+    else if (st.status === 'running') reStatus.textContent = `重判中：${st.done}／${st.total} 篇`;
+    else reStatus.textContent = `上次重判 ${String(st.updatedAt).slice(0, 16).replace('T', ' ')}（UTC）：${st.total} 篇，${st.changed} 篇判定改變`;
+  };
+  reBtn.addEventListener('click', async () => {
+    reBtn.disabled = true;
+    try {
+      const st = await api('/api/reclassify', {});
+      reStatus.className = 'inline-msg ok';
+      showRe(st);
+    } catch (e) {
+      console.error('重判失敗', e);
+      reStatus.className = 'inline-msg error';
+      reStatus.textContent = `無法重判：${e.message}`;
+    } finally {
+      reBtn.disabled = false;
+    }
+  });
+  api('/api/reclassify')
+    .then(showRe)
+    .catch((e) => {
+      console.warn('讀不到重判狀態', e);
+      reStatus.textContent = '重判狀態未取得';
+    });
   const total = data.industries.reduce((a, i) => a + i.clients.length, 0);
-  return el('div', {}, el('h2', {}, `客戶名單 ${data.industries.length} 個產業、${total} 家`), el('div', { class: 'filters' }, pick, el('span', { class: 'spacer' }), saveBtn), msg, holder);
+  return el(
+    'div',
+    {},
+    el('h2', {}, `客戶名單 ${data.industries.length} 個產業、${total} 家`),
+    el('div', { class: 'filters' }, pick, el('span', { class: 'spacer' }), reStatus, reBtn, saveBtn),
+    msg,
+    holder
+  );
 }

@@ -1,6 +1,7 @@
 // 每日收尾：自動歸類常見作者、清除過期資料、產生日報並推 LINE。
 // summary() 是給 AI 助理讀的精簡摘要（50 行以內），避免把整份資料讀進對話耗 token。
 import { makeRuntime, reclassifyAuthor, today } from './pipeline.js';
+import { summarizeAdvertisers } from './core/advertisers.js';
 
 const LABEL = { sponsored: '確定廣編', exec: '高層專訪', suspect: '疑似廣編', editorial: '一般報導' };
 
@@ -19,9 +20,11 @@ export async function finalize(env) {
   const pruned = await db.prune(settings.retentionDays);
   const last = (await db.getState('report:last'))?.at || new Date(Date.now() - 86400e3).toISOString();
   const fresh = await db.newSince(last);
-  const text = reportText(fresh, settings, await blockedToday(db, settings));
+  const issues = healthIssues(await db.runs(4), settings, await blockedToday(db, settings));
+  const text = reportText(fresh, settings, issues);
   let line = 'skipped';
-  if (settings.notify?.line && env.LINE_CHANNEL_TOKEN && env.LINE_USER_ID && fresh.length) line = await pushLine(env, text);
+  // 有新發現或系統異常才推；兩者都沒有就不打擾
+  if (settings.notify?.line && env.LINE_CHANNEL_TOKEN && env.LINE_USER_ID && (fresh.length || issues.length)) line = await pushLine(env, text);
   await db.setState('report:last', { at: new Date().toISOString(), text, count: fresh.length });
   await db.logRun(today(), '*', 'finalize', { autoJournalist: auto.length, pruned, fresh: fresh.length, line }, []);
   return { auto, pruned, fresh: fresh.length, line };
@@ -33,13 +36,39 @@ async function blockedToday(db, settings) {
   return out;
 }
 
-export function reportText(fresh, settings, blocked = []) {
+/**
+ * 健康檢查：從執行紀錄找出需要人注意的異常。純函式，方便測試。
+ * runs: 近幾天的 runs 列（stats、warnings 已解析）；blocked: 今天被擋的媒體名稱
+ */
+export function healthIssues(runs, settings, blocked = [], { day = today(), now = Date.now() } = {}) {
+  const out = blocked.map((n) => `${n}今天被擋，已停止當天抓取`);
+  for (const [id, s] of Object.entries(settings.sources)) {
+    if (!s.enabled) continue;
+    const mine = runs.filter((r) => r.source === id);
+    const todays = mine.filter((r) => r.day === day);
+    const disc = todays.find((r) => r.stage === 'discover');
+    if (disc && disc.stats.listed === 0 && !blocked.includes(s.name)) out.push(`${s.name}今天清單是 0 篇，網站可能改版或擋下`);
+    // 佇列批次沒跑完：多半是超過免費方案的 CPU 或外部請求上限，訊息重試後被丟棄
+    const fetches = todays.filter((r) => r.stage === 'fetch').length;
+    if (disc && disc.stats.chunks > fetches && now - Date.parse(disc.at) > 30 * 60e3) out.push(`${s.name}有 ${disc.stats.chunks - fetches} 批沒有完成（可能超過 CPU 或請求上限）`);
+    const f = todays.filter((r) => r.stage === 'fetch');
+    const items = f.reduce((a, r) => a + (r.stats.items || 0), 0);
+    const errors = f.reduce((a, r) => a + (r.stats.errors || 0), 0);
+    if (items >= 10 && errors / items > 0.3) out.push(`${s.name}今天 ${errors}／${items} 篇抓取失敗`);
+    const days = new Set(mine.map((r) => r.day));
+    const kept = mine.filter((r) => r.stage === 'fetch').reduce((a, r) => a + (r.stats.kept || 0), 0);
+    if (days.size >= 3 && kept === 0) out.push(`${s.name}連續 ${days.size} 天沒有收錄任何文章`);
+  }
+  return out;
+}
+
+export function reportText(fresh, settings, issues = []) {
   const name = (s) => settings.sources[s]?.name || s;
   const n = (v) => fresh.filter((h) => h.verdict === v).length;
   const lines = [`競媒廣編雷達 ${today()}`, `新出現 ${fresh.length} 篇：確定 ${n('sponsored')}、高層專訪 ${n('exec')}、疑似 ${n('suspect')}`];
   const top = fresh.filter((h) => h.verdict !== 'suspect').slice(0, settings.notify?.maxItems || 30);
   for (const h of top) lines.push(`【${LABEL[h.verdict]}】${name(h.source)}｜${h.title}${h.clients?.length ? `｜${h.clients.join('、')}` : ''}\n${h.url}`);
-  if (blocked.length) lines.push(`注意：今天被擋或無法抓取：${blocked.join('、')}`);
+  if (issues.length) lines.push('需要注意：', ...issues.map((x) => `・${x}`));
   return lines.join('\n');
 }
 
@@ -69,6 +98,11 @@ export async function summary(env) {
   for (const h of hits.filter((x) => x.verdict === 'sponsored')) for (const c of h.clients) clientCount.set(c, (clientCount.get(c) || 0) + 1);
   const topClients = [...clientCount].sort((a, b) => b[1] - a[1]).slice(0, 10);
   if (topClients.length) out.push('確定廣編最多的客戶：' + topClients.map(([c, n]) => `${c} ${n}`).join('、'));
+  const adv = summarizeAdvertisers(await db.ledgerGroups());
+  const pick = (f) => adv.filter((a) => a.flags.includes(f)).slice(0, 8).map((a) => `${a.name}(${a.total})`).join('、') || '無';
+  out.push(`新進廣告主：${pick('new')}`, `換媒體：${pick('switch')}`, `名單外企業：${pick('candidate')}`);
+  const issues = healthIssues(runs, settings);
+  if (issues.length) out.push(`異常：${issues.slice(0, 5).join('；')}`);
   out.push(`待判定作者前 10：${pending.map((p) => `${p.name}(${p.n})`).join('、') || '無'}`);
   const lastBy = new Map();
   for (const r of runs) if (!lastBy.has(r.source + r.stage)) lastBy.set(r.source + r.stage, r);
@@ -107,7 +141,10 @@ export async function overview(env) {
     };
   }
   const browser = (await db.getState(`browser:${new Date().toISOString().slice(0, 10)}`))?.seconds || 0;
+  const blockedNames = Object.values(sources).filter((s) => s.blocked).map((s) => s.name);
   return {
+    health: healthIssues(await db.runs(4), settings, blockedNames).filter((x) => !blockedNames.some((n) => x.startsWith(`${n}今天被擋`))),
+    reclassify: await db.getState('reclassify'),
     day,
     fresh: { sponsored: fresh.filter((h) => h.verdict === 'sponsored'), exec: fresh.filter((h) => h.verdict === 'exec'), suspect: fresh.filter((h) => h.verdict === 'suspect').length },
     pendingAuthors: pending.length,

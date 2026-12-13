@@ -138,3 +138,18 @@ test('開發用登入只在 localhost 生效', async () => {
   assert.equal((await authenticatePage(new Request('http://localhost:8787/'), env)).user, 'dev@local');
   assert.equal((await authenticatePage(new Request('https://media-watch.example.workers.dev/'), env)).status, 503);
 });
+
+test('選擇性續讀：已知記者讀到 </head> 就停，不認得的作者續讀到 </article>', async () => {
+  const { headThenBody } = await import('../src/sources/index.js');
+  const SIG = (await import('../config/signals.json', { with: { type: 'json' } })).default;
+  const page = (author) =>
+    `<html><head><script type="application/ld+json">{"@type":"NewsArticle","headline":"標題","author":{"name":"${author}"}}</script>${'x'.repeat(3000)}</head><body><h1>標題</h1><article>內容 本文為廣編 ${'y'.repeat(5000)}</article>${'z'.repeat(50000)}</body></html>`;
+  const res = (html) => new Response(new ReadableStream({ start(c) { const b = new TextEncoder().encode(html); for (let i = 0; i < b.length; i += 1000) c.enqueue(b.slice(i, i + 1000)); c.close(); } }));
+  const rt = { ctx: { signals: SIG, clients: { industries: [] }, authors: { sponsored: [], journalist: ['王記者'], auto: [] } }, settings: {}, stats: {} };
+  const known = await readUntil(res(page('王記者')), headThenBody(rt, 'bt'), 600000, new AbortController());
+  assert.ok(known.length < 6000 && /<\/head>/.test(known) && !/<\/article>/.test(known), `讀了 ${known.length}`);
+  const unknown = await readUntil(res(page('陌生人')), headThenBody(rt, 'bt'), 600000, new AbortController());
+  assert.ok(/<\/article>/.test(unknown) && unknown.length < 12000, `讀了 ${unknown.length}`);
+  assert.equal(rt.stats.bodyReads, 1);
+  assert.deepEqual(parseArticle(unknown, 'bt', SIG).bodyMarks, ['本文為廣編']);
+});

@@ -94,6 +94,27 @@ try {
   const data2 = await (await get('/api/data')).json();
   assert.ok(!data2.hits.some((h) => h.url === 'https://www.storm.mg/article/1003'), '歸為記者後應移出');
 
+  // 6b. 廣告主帳本：確定廣編歸戶到客戶
+  const adv = await (await get('/api/advertisers')).json();
+  const names = adv.advertisers.map((a) => a.name);
+  assert.ok(names.includes('安聯') && names.includes('台電'), '帳本應有安聯、台電：' + names.join('、'));
+  assert.ok(adv.advertisers.find((a) => a.name === '台電').flags.includes('new'));
+  const arts = await (await get('/api/advertiser?name=' + encodeURIComponent('台電'))).json();
+  assert.ok(arts.length >= 1 && arts[0].url.startsWith('https://'));
+
+  // 6c. 全庫重判：佇列分批跑完，狀態變 done
+  const re = await fetch(base + '/api/reclassify', { method: 'POST', headers: { authorization: `Bearer ${TOKEN}`, 'content-type': 'application/json' }, body: '{}' });
+  assert.equal((await re.json()).status, 'running');
+  let st = {};
+  for (let i = 0; i < 20 && st.status !== 'done'; i++) {
+    await sleep(1000);
+    st = await (await get('/api/reclassify')).json();
+  }
+  assert.equal(st.status, 'done', '重判應完成：' + JSON.stringify(st));
+  assert.equal(st.done, st.total);
+  const data3 = await (await get('/api/data')).json();
+  assert.equal(data3.hits.filter((h) => h.verdict === 'sponsored').length, data2.hits.filter((h) => h.verdict === 'sponsored').length, '規則沒變，重判後確定廣編數不變');
+
   // 7. 摘要給 AI 讀：50 行以內
   const sum = await (await get('/api/summary')).text();
   assert.ok(sum.split('\n').length <= 50);

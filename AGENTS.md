@@ -11,7 +11,8 @@
 ```
 cron 01:00 UTC ─► 佇列 discover（每家一則）─► sources/*.discover() 找新網址
                                            └► 已在 D1 的略過，其餘切塊送 fetch
-佇列 fetch ─► sources/*.fetch() 只讀到作者欄就斷線 ─► classify() ─► D1 articles
+佇列 fetch ─► sources/*.fetch() 讀到作者欄；作者不認得才續讀內文 ─► classify() ─► D1 articles＋ledger（廣告主帳本）
+佇列 reclassify ─► 每批 25 篇全庫重判（客戶名單存檔或手動觸發）
 cron 04:00 UTC ─► report.finalize()：自動歸類常見作者、清過期資料、日報、LINE
 HTTP /api/* ─► auth.js（Cloudflare Access 或 ADMIN_TOKEN）─► index.js 路由
 ```
@@ -20,11 +21,13 @@ HTTP /api/* ─► auth.js（Cloudflare Access 或 ADMIN_TOKEN）─► index.js
 |---|---|
 | `src/core/classify.js` | 判定規則，純函式，改規則只動這裡和 `config/signals.json` |
 | `src/core/parse.js` | HTML、JSON-LD、sitemap 解析 |
+| `src/core/advertisers.js` | 廣告主歸戶（客戶名單＋作者欄機構名）與帳本訊號：新進、換媒體、停投、名單外 |
 | `src/sources/index.js` | 五家抓取策略；新增媒體在這裡加物件，並把網域加進 `allowedHosts` |
 | `src/net/http.js` | 對外請求：白名單、robots.txt、同站間隔、串流截斷、被擋即停 |
 | `src/net/browser.js` | Browser Run，只用在 SPA 頁面，每日秒數有上限 |
 | `src/pipeline.js` | 佇列流程與設定覆寫（D1 `state.settings` 可蓋過 `config/settings.json`） |
-| `src/db.js` | D1 存取，全部參數綁定 |
+| `src/db.js` | D1 存取，全部參數綁定。`ledger` 表永久保存（不隨文章 45 天刪除） |
+| `src/report.js` | 收尾、日報、`healthIssues()` 健康檢查（清單 0 篇、批次未完成、失敗率、連續無收錄） |
 | `src/auth.js`、`src/validate.js` | 存取控制與輸入驗證 |
 | `public/` | 儀表板（純 JS 模組，無框架）。色彩字級只寫在 `tokens.css`；各分頁在 `public/js/views/`。設計檔在 Figma，節點對照與改稿規則見 `docs/設計檔對照.md` |
 

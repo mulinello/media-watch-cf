@@ -4,6 +4,8 @@
   "timeoutMs": 20000,
   "minIntervalMs": 1000,
   "maxBytes": 600000,
+  "bodyReadMaxBytes": 120000,
+  "bodyReadPerChunk": 4,
   "chunkSize": 12,
   "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0 Safari/537.36",
   "allowedHosts": [

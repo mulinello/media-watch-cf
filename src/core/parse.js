@@ -79,6 +79,12 @@ export function cwByline(html) {
   return names.join('、');
 }
 
+/** 只取作者與作者頁（讀完 head 時判斷要不要續讀內文用，比整份 parseArticle 省 CPU） */
+export function headAuthor(html) {
+  const ld = ldArticle(html) || {};
+  return { author: norm(authorName(ld.author)) || meta(html, 'author') || meta(html, 'article:author'), authorUrl: authorUrl(ld.author) };
+}
+
 export function parseArticle(html, source, signals) {
   const ld = ldArticle(html) || {};
   const title =
@@ -93,7 +99,9 @@ export function parseArticle(html, source, signals) {
     html.match(/<time[^>]+datetime=["']([^"']+)["']/i)?.[1] ||
     null;
   const summary = norm(ld.description || meta(html, 'og:description') || meta(html, 'description')).slice(0, 300);
-  const bodyRaw = ld.articleBody || html.match(/<article[\s\S]*?<\/article>/i)?.[0] || '';
+  // 內文：JSON-LD articleBody → <article> → 標題後 15,000 字（只在續讀過內文時才會有）
+  const h1At = html.search(/<\/h1>/i);
+  const bodyRaw = ld.articleBody || html.match(/<article[\s\S]*?<\/article>/i)?.[0] || (h1At >= 0 ? html.slice(h1At, h1At + 15000) : '');
   const body = strip(bodyRaw).slice(0, 20000);
   const aUrl = authorUrl(ld.author);
   return {

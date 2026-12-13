@@ -90,8 +90,52 @@ export class DB {
         now()
       );
   }
+  /** 帳本：先刪這篇的舊對應再寫新的，判定改變（例如降為一般報導）時自動移出 */
+  ledgerStmts(a) {
+    if (!Array.isArray(a.advertisers)) return [];
+    const id = a.id;
+    const month = String(a.date || a.firstSeen || now()).slice(0, 7);
+    return [
+      this.d1.prepare('DELETE FROM ledger WHERE article_id = ?').bind(id),
+      ...a.advertisers.map((x) =>
+        this.d1
+          .prepare('INSERT OR REPLACE INTO ledger (article_id, advertiser, is_client, industry, source, verdict, month, date, title, url) VALUES (?,?,?,?,?,?,?,?,?,?)')
+          .bind(id, x.advertiser, x.isClient ? 1 : 0, x.industry, a.source, a.verdict, month, a.date || null, (a.title || '').slice(0, 200), a.url)
+      ),
+    ];
+  }
   async upsertMany(rows) {
-    if (rows.length) await this.d1.batch(rows.map((r) => this.upsertStmt(r)));
+    if (!rows.length) return;
+    const stmts = rows.flatMap((r) => [this.upsertStmt(r), ...this.ledgerStmts(r)]);
+    for (let i = 0; i < stmts.length; i += 100) await this.d1.batch(stmts.slice(i, i + 100));
+  }
+
+  /** 依 id 順序分頁讀文章（全庫重判用） */
+  async articlesAfter(afterId, limit) {
+    const { results } = await this.d1.prepare('SELECT * FROM articles WHERE id > ? ORDER BY id LIMIT ?').bind(afterId, limit).all();
+    return results.map((r) => this.rowToItem(r));
+  }
+  async countArticles() {
+    return (await this.d1.prepare('SELECT COUNT(*) AS n FROM articles').first())?.n || 0;
+  }
+
+  /** 帳本彙總：依廣告主、媒體、月份分組 */
+  async ledgerGroups() {
+    const { results } = await this.d1
+      .prepare(
+        `SELECT advertiser, MAX(is_client) AS is_client, MAX(industry) AS industry, source, month, COUNT(*) AS n,
+           MIN(COALESCE(date, month)) AS first, MAX(COALESCE(date, month)) AS last
+         FROM ledger GROUP BY advertiser, source, month LIMIT 20000`
+      )
+      .all();
+    return results;
+  }
+  async ledgerArticles(advertiser, limit = 100) {
+    const { results } = await this.d1
+      .prepare('SELECT source, verdict, date, month, title, url FROM ledger WHERE advertiser = ? ORDER BY COALESCE(date, month) DESC LIMIT ?')
+      .bind(advertiser, limit)
+      .all();
+    return results;
   }
 
   rowToItem(r) {
@@ -102,6 +146,8 @@ export class DB {
       title: r.title,
       author: r.author,
       authorUrl: r.author_url,
+      // 財訊前台不給作者、風傳媒品牌專輯是活動網站：重判時要沿用「不吐作者」的判法
+      authorProvided: !(r.source === 'wealth' || /events\.storm\.mg/.test(r.url)),
       date: r.date,
       summary: r.summary,
       badge: r.badge,
@@ -113,6 +159,7 @@ export class DB {
       industries: J(r.industries, []),
       clients: J(r.clients, []),
       pendingAuthor: r.pending_author,
+      kept: !!r.kept,
       firstSeen: r.first_seen,
     };
   }
