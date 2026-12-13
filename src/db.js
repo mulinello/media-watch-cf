@@ -130,6 +130,18 @@ export class DB {
       .all();
     return results;
   }
+  /** 檔期推估用：某日之後（或某家廣告主全部）的帳本列，未辨識廣告主的列不取 */
+  async ledgerForCampaigns({ since = null, advertiser = null, limit = 8000 } = {}) {
+    const where = ["advertiser <> ''"];
+    const args = [];
+    if (advertiser) where.push('advertiser = ?'), args.push(advertiser);
+    if (since) where.push("substr(COALESCE(date, month || '-01'), 1, 10) >= ?"), args.push(since);
+    const { results } = await this.d1
+      .prepare(`SELECT advertiser, is_client, industry, source, verdict, date, month, title, url FROM ledger WHERE ${where.join(' AND ')} LIMIT ?`)
+      .bind(...args, limit)
+      .all();
+    return results;
+  }
   async ledgerArticles(advertiser, limit = 100) {
     const { results } = await this.d1
       .prepare('SELECT source, verdict, date, month, title, url FROM ledger WHERE advertiser = ? ORDER BY COALESCE(date, month) DESC LIMIT ?')

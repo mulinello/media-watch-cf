@@ -166,6 +166,10 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 ul.plain li { padding: var(--sp-1) 0; border-bottom: 1px solid var(--c-line); }
 ul.plain li:last-child { border-bottom: 0; }
 .table tr.detail td { background: var(--c-bg); }
+.table td.camp .why { display: block; font-size: var(--text-label); color: var(--c-muted); margin-top: 2px; }
+ul.campaigns > li { padding: var(--sp-2) 0; }
+ul.campaigns .camp-head .why { display: block; font-size: var(--text-label); color: var(--c-muted); margin: 2px 0 var(--sp-1); }
+ul.campaigns ul.plain { padding-left: var(--sp-3); }
 .table td.flags .tag + .tag { margin-left: var(--sp-1); }
 /* 長網址、長警告文字斷行，避免手機大字級出現橫向捲動 */
 .todo .what, .table td { overflow-wrap: anywhere; }

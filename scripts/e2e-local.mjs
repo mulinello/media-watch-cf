@@ -101,6 +101,13 @@ try {
   assert.ok(adv.advertisers.find((a) => a.name === '台電').flags.includes('new'));
   const arts = await (await get('/api/advertiser?name=' + encodeURIComponent('台電'))).json();
   assert.ok(arts.length >= 1 && arts[0].url.startsWith('https://'));
+  // 檔期推估：總覽不帶文章，單家帶文章
+  const camp = await (await get('/api/campaigns')).json();
+  const tp = camp.advertisers.find((a) => a.name === '台電');
+  assert.ok(tp && tp.campaigns.length >= 1 && tp.campaigns[0].active && !tp.campaigns[0].articles, '台電應有進行中檔期');
+  const one = await (await get('/api/campaigns?name=' + encodeURIComponent('台電'))).json();
+  assert.ok(one.campaigns[0].articles.length >= 1 && one.campaigns[0].start <= one.campaigns[0].end);
+  assert.match(await (await get('/api/summary')).text(), /進行中檔期 \d+ 檔/);
 
   // 6c. 全庫重判：佇列分批跑完，狀態變 done
   const re = await fetch(base + '/api/reclassify', { method: 'POST', headers: { authorization: `Bearer ${TOKEN}`, 'content-type': 'application/json' }, body: '{}' });
