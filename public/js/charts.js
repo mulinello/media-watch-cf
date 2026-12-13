@@ -114,6 +114,9 @@ export function heatmap(timeline, sourceIds, names, { bucket = 'day' } = {}) {
   return el('div', { class: 'heat-wrap' }, grid, scale);
 }
 
+// 手機窄欄用的媒體簡稱
+const SHORT = { storm: '風傳', bt: '今周', bw: '商周', cw: '天下', wealth: '財訊' };
+
 /**
  * 廣告主×媒體矩陣：點的面積＝篇數，客戶綠、名單外灰，點旁標數字。
  * advertisers: [{ name, isClient, industry, articles, bySource }]
@@ -122,7 +125,7 @@ export function dotMatrix(advertisers, sourceIds, names) {
   const max = Math.max(1, ...advertisers.flatMap((a) => Object.values(a.bySource || {})));
   const grid = el('div', { class: 'matrix anim', role: 'table', 'aria-label': '廣告主在各家媒體的廣編篇數' });
   grid.style.setProperty('--cols', String(sourceIds.length));
-  grid.append(el('span', { class: 'h-corner', role: 'columnheader' }, '廣告主'), ...sourceIds.map((sid) => el('span', { class: 'h-media', role: 'columnheader' }, names[sid] || sid)), el('span', { class: 'h-total', role: 'columnheader' }, '合計'));
+  grid.append(el('span', { class: 'h-corner', role: 'columnheader' }, '廣告主'), ...sourceIds.map((sid) => el('span', { class: 'h-media', role: 'columnheader', title: names[sid] || sid }, el('span', { class: 'full' }, names[sid] || sid), el('span', { class: 'short', 'aria-hidden': 'true' }, SHORT[sid] || (names[sid] || sid).slice(0, 2)))), el('span', { class: 'h-total', role: 'columnheader' }, '合計'));
   advertisers.forEach((a, r) => {
     grid.append(el('span', { class: 'r-name', role: 'rowheader' }, el('b', {}, a.name), el('span', { class: 'label' }, `${a.isClient ? '客戶' : '名單外'}・${a.industry || '未分類'}`)));
     sourceIds.forEach((sid, c) => {
@@ -133,7 +136,8 @@ export function dotMatrix(advertisers, sourceIds, names) {
         const dot = seq(el('i', { class: `dot ${a.isClient ? 'client' : 'outside'}` }), r + c);
         dot.style.width = `${d}px`;
         dot.style.height = `${d}px`;
-        cell.append(dot, el('span', { class: 'num' }, String(v)));
+        // 點置中對齊欄標題，數字掛在點旁（手機在點下方），不影響置中
+        cell.append(el('span', { class: 'dotwrap' }, dot, el('span', { class: 'num' }, String(v))));
         cell.addEventListener('pointermove', (e) => showTip(e, a.name, [[a.isClient ? 'var(--c-accent)' : 'var(--c-line-strong)', names[sid], v], [null, '五家合計', a.articles]]));
         cell.addEventListener('pointerleave', hideTip);
       }
