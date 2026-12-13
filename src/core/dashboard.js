@@ -66,7 +66,8 @@ export function buildDashboard({ rows, advertisersAll = [], range, sourceIds = [
     }
     if (!r.advertiser) cur.unidentified.add(r.article_id);
     else {
-      const a = adv.get(r.advertiser) || { name: r.advertiser, isClient: false, industry: null, ids: new Set(), sources: new Set() };
+      const a = adv.get(r.advertiser) || { name: r.advertiser, isClient: false, industry: null, ids: new Set(), sources: new Set(), bySource: {} };
+      if (!a.ids.has(r.article_id)) a.bySource[r.source] = (a.bySource[r.source] || 0) + 1;
       a.isClient = a.isClient || !!r.is_client;
       a.industry = a.industry || r.industry || null;
       a.ids.add(r.article_id);
@@ -90,7 +91,7 @@ export function buildDashboard({ rows, advertisersAll = [], range, sourceIds = [
   });
 
   const advertisers = [...adv.values()]
-    .map((a) => ({ name: a.name, isClient: a.isClient, industry: a.industry, articles: a.ids.size, sources: [...a.sources].sort() }))
+    .map((a) => ({ name: a.name, isClient: a.isClient, industry: a.industry, articles: a.ids.size, sources: [...a.sources].sort(), bySource: a.bySource }))
     .sort((x, y) => y.articles - x.articles || x.name.localeCompare(y.name, 'zh-Hant'));
 
   const today = tpe(now);
@@ -109,14 +110,30 @@ export function buildDashboard({ rows, advertisersAll = [], range, sourceIds = [
       exec: { value: cur.exec.size, prev: comparable ? prev.exec.size : null },
       advertisers: { value: advertisers.length, prev: comparable ? advPrev.size : null, clients: advertisers.filter((a) => a.isClient).length, outside: advertisers.filter((a) => !a.isClient).length, newcomers },
       activeCampaigns: { value: active },
-      unidentified: { value: cur.unidentified.size },
+      unidentified: { value: cur.unidentified.size, share: cur.sponsored.size + cur.exec.size ? cur.unidentified.size / new Set([...cur.sponsored, ...cur.exec]).size : 0 },
     },
     timeline,
     sources: sourceIds.map((s) => ({ id: s, sponsored: per.get(s)?.sponsored.size || 0, exec: per.get(s)?.exec.size || 0 })),
-    advertisers: advertisers.slice(0, 10),
+    advertisers: advertisers.slice(0, 12),
     advertiserCount: advertisers.length,
     industries: [...ind.entries()]
       .map(([name, ids]) => ({ name, articles: ids.size }))
       .sort((x, y) => (x.name === UNKNOWN_IND) - (y.name === UNKNOWN_IND) || y.articles - x.articles),
   };
+}
+
+/**
+ * 檔期時間軸：期間內有文章的檔期（進行中優先，再依結束日新到舊），最多 limit 檔。
+ * campaigns 來自 campaignsByAdvertiser（core/campaigns.js），這裡只裁切與攤平。
+ */
+export function timelineCampaigns(byAdvertiser, range, limit = 15) {
+  const out = [];
+  for (const a of byAdvertiser) {
+    for (const c of a.campaigns) {
+      if (c.end < range.from) continue;
+      out.push({ advertiser: a.name, isClient: a.isClient, start: c.start, end: c.end, n: c.n, exec: c.exec, bySource: c.bySource, theme: c.theme, active: c.active });
+    }
+  }
+  out.sort((x, y) => y.active - x.active || y.end.localeCompare(x.end) || y.n - x.n);
+  return { total: out.length, items: out.slice(0, limit) };
 }

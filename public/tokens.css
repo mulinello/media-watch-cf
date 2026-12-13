@@ -24,13 +24,7 @@
   --c-danger: #B42318;
   --c-danger-tint: #FCE9E7;
 
-  /* 圖表：五家媒體固定配色（依設定檔順序：風傳媒、今周刊、商周、天下、財訊）。
-     已用 dataviz validate_palette 檢查色盲辨識；部分色對白底低於 3:1，所以一律附圖例、懸停數字與數字表 */
-  --c-media-1: #257DE0;
-  --c-media-2: #F47230;
-  --c-media-3: #00B894;
-  --c-media-4: #F2A600;
-  --c-media-5: #EE7FAC;
+  /* 圖表：格線。熱度方格用 --c-accent 與 --c-surface 混色出 5 階 */
   --c-chart-grid: #ECEDE9;
 
   --font: "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", system-ui, sans-serif;

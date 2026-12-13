@@ -14,14 +14,33 @@ function s(tag, attrs = {}, ...kids) {
   for (const c of kids.flat()) if (c != null) n.append(c);
   return n;
 }
-const txt = (str, attrs) => {
-  const t = s('text', attrs);
-  t.textContent = str;
-  return t;
-};
 
-// 媒體固定配色：依設定檔順序，不隨篩選重排
-export const mediaColor = (i) => `var(--c-media-${(i % 5) + 1})`;
+// 動畫：每個元素帶 --i（出場順序），CSS 依此錯開延遲；prefers-reduced-motion 時 CSS 直接關掉
+const seq = (node, i) => (node.style.setProperty('--i', String(i)), node);
+export const reducedMotion = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+
+/** KPI 數字由 0 跳到目標值，只在 once 為 true 時跑 */
+export function countUp(node, to, { once = true, ms = 700 } = {}) {
+  node.textContent = String(to);
+  if (!once || reducedMotion() || to <= 0) return node;
+  const t0 = performance.now();
+  const step = (t) => {
+    const p = Math.min(1, (t - t0) / ms);
+    node.textContent = String(Math.round(to * (1 - (1 - p) ** 3)));
+    if (p < 1) requestAnimationFrame(step);
+  };
+  node.textContent = '0';
+  requestAnimationFrame(step);
+  return node;
+}
+
+// 熱度方格的色階：單一色相（遠見綠）由淺到深，0 為底色。5 階
+const LEVELS = [0, 18, 38, 62, 85, 100];
+function level(v, max) {
+  if (!v) return 0;
+  return Math.min(5, Math.max(1, Math.ceil((v / max) * 5)));
+}
+const heatFill = (lv) => (lv ? `color-mix(in srgb, var(--c-accent) ${LEVELS[lv]}%, var(--c-surface))` : 'var(--c-bg)');
 
 // 懸停提示：全頁共用一個
 let tipEl;
@@ -47,98 +66,124 @@ export function hideTip() {
   tipEl?.classList.remove('on');
 }
 
-/** y 軸上限：4 格、每格 1／2／5 × 10ⁿ，刻度都是整數 */
-function niceMax(v) {
-  const raw = Math.max(1, v / 4);
-  const p = 10 ** Math.floor(Math.log10(raw));
-  const step = [1, 2, 5, 10].map((m) => m * p).find((x) => x >= raw);
-  return Math.max(1, Math.ceil(step)) * 4;
-}
-// 上緣圓角的柱子（底部貼基線保持直角）
-function topRounded(x, y, w, h, r) {
-  r = Math.min(r, w / 2, h);
-  return `M${x},${y + h}V${y + r}Q${x},${y} ${x + r},${y}H${x + w - r}Q${x + w},${y} ${x + w},${y + r}V${y + h}Z`;
-}
-
-/**
- * 每日（週）堆疊柱狀圖。timeline: [{ key, end, bySource, total, partial }]
- * 容器寬度變動時重畫；回傳的節點直接放進版面。
- */
-export function stackedBars(timeline, sourceIds, names, { bucket = 'day', height = 240 } = {}) {
-  const box = el('div', { class: 'viz-plot' });
-  const draw = () => {
-    const W = Math.max(280, box.clientWidth || 600);
-    const H = height;
-    const m = { t: 12, r: 8, b: 28, l: 32 };
-    const iw = W - m.l - m.r;
-    const ih = H - m.t - m.b;
-    const max = niceMax(Math.max(1, ...timeline.map((d) => d.total)));
-    const n = timeline.length;
-    const slot = iw / n;
-    const bw = Math.min(48, Math.max(4, slot * 0.68));
-    const svg = s('svg', { width: W, height: H, viewBox: `0 0 ${W} ${H}`, class: 'viz', role: 'img', 'aria-label': `${bucket === 'week' ? '每週' : '每日'}確定廣編篇數，依媒體堆疊` });
-    // 收錄前的區段：淡底＋文字說明
-    const firstFull = timeline.findIndex((d) => !d.partial);
-    const partialEnd = firstFull === -1 ? n : firstFull;
-    if (partialEnd > 0) {
-      svg.append(s('rect', { x: m.l, y: m.t, width: partialEnd * slot, height: ih, class: 'viz-partial' }));
-      if (partialEnd * slot > 72) svg.append(txt('收錄前，只含回補舊文', { x: m.l + 6, y: m.t + 14, class: 'viz-note' }));
-    }
-    // 格線與 y 刻度
-    for (let i = 0; i <= 4; i++) {
-      const v = (max / 4) * i;
-      const y = m.t + ih - (v / max) * ih;
-      svg.append(s('line', { x1: m.l, x2: W - m.r, y1: y, y2: y, class: i === 0 ? 'viz-base' : 'viz-grid' }));
-      svg.append(txt(String(Math.round(v)), { x: m.l - 6, y: y + 4, class: 'viz-tick', 'text-anchor': 'end' }));
-    }
-    // x 標籤：最多約 8 個，避免重疊
-    const every = Math.max(1, Math.ceil(n / Math.max(2, Math.floor(iw / 64))));
-    timeline.forEach((d, i) => {
-      const cx = m.l + slot * i + slot / 2;
-      if (i % every === 0 || i === n - 1) {
-        if (i !== n - 1 && n - 1 - i < every) return;
-        svg.append(txt(d.key.slice(5).replace('-', '/'), { x: cx, y: H - 8, class: 'viz-tick', 'text-anchor': 'middle' }));
-      }
-      // 色塊由下往上疊，相鄰色塊留 2px
-      let y = m.t + ih;
-      const segs = sourceIds.map((sid, si) => [sid, si, d.bySource[sid] || 0]).filter(([, , v]) => v > 0);
-      segs.forEach(([, si, v], k) => {
-        const h = (v / max) * ih;
-        const gap = k > 0 ? 2 : 0;
-        const top = k === segs.length - 1;
-        const y0 = y - h;
-        const hh = Math.max(1, h - gap);
-        svg.append(top ? s('path', { d: topRounded(cx - bw / 2, y0, bw, hh, 4), fill: mediaColor(si), class: d.partial ? 'faded' : null }) : s('rect', { x: cx - bw / 2, y: y0, width: bw, height: hh, fill: mediaColor(si), class: d.partial ? 'faded' : null }));
-        y = y0;
-      });
-      if (d.total > 0 && n <= 16) svg.append(txt(String(d.total), { x: cx, y: y - 6, class: 'viz-val', 'text-anchor': 'middle' }));
-      // 懸停熱區比柱子大：整格
-      const hit = s('rect', { x: m.l + slot * i, y: m.t, width: slot, height: ih, class: 'viz-hit', tabindex: '0', 'aria-label': `${d.key} 共 ${d.total} 篇` });
-      const label = bucket === 'week' ? `${d.key.slice(5).replace('-', '/')}–${d.end.slice(5).replace('-', '/')} 這週` : d.key.replace(/-/g, '/');
-      const rows = [...sourceIds.map((sid, si) => [mediaColor(si), names[sid] || sid, d.bySource[sid] || 0]).reverse(), [null, '合計', d.total]];
-      hit.addEventListener('pointermove', (e) => showTip(e, d.partial ? `${label}（收錄前）` : label, rows));
-      hit.addEventListener('pointerleave', hideTip);
-      hit.addEventListener('focus', (e) => {
-        const r = e.target.getBoundingClientRect();
-        showTip({ clientX: r.right, clientY: r.top }, label, rows);
-      });
-      hit.addEventListener('blur', hideTip);
-      svg.append(hit);
-    });
-    box.replaceChildren(svg);
-  };
-  let last = 0;
-  new ResizeObserver(() => {
-    if (Math.abs((box.clientWidth || 0) - last) < 4) return;
-    last = box.clientWidth;
-    draw();
-  }).observe(box);
-  return box;
-}
-
 /** 圖例：色塊＋名稱 */
 export function legend(items) {
   return el('ul', { class: 'viz-legend' }, ...items.map(([color, name]) => el('li', {}, el('i', { class: 'sw', style: `background:${color}` }), name)));
+}
+
+/**
+ * 媒體×日（週）熱度方格。列＝媒體、欄＝日期，格內數字＝當日確定廣編篇數，列尾＝期間合計。
+ * timeline: [{ key, end, bySource, total, partial }]
+ */
+export function heatmap(timeline, sourceIds, names, { bucket = 'day' } = {}) {
+  const max = Math.max(1, ...timeline.flatMap((d) => sourceIds.map((sid) => d.bySource[sid] || 0)));
+  const n = timeline.length;
+  const grid = el('div', { class: `heat anim ${n > 16 ? 'dense' : ''}`.trim(), role: 'table', 'aria-label': `${bucket === 'week' ? '每週' : '每日'}確定廣編篇數，依媒體` });
+  grid.style.setProperty('--cols', String(n));
+  const fmt = (k) => k.slice(5).replace('-', '/');
+  const every = Math.max(1, Math.ceil(n / 10));
+  // 表頭：日期
+  grid.append(el('span', { class: 'h-corner', role: 'columnheader' }, '媒體'));
+  timeline.forEach((d, i) => grid.append(el('span', { class: `h-day ${d.partial ? 'partial' : ''}`.trim(), role: 'columnheader' }, i % every === 0 || i === n - 1 ? fmt(d.key) : '')));
+  grid.append(el('span', { class: 'h-total', role: 'columnheader' }, '合計'));
+  sourceIds.forEach((sid) => {
+    const total = timeline.reduce((a, d) => a + (d.bySource[sid] || 0), 0);
+    grid.append(el('span', { class: 'r-name', role: 'rowheader' }, names[sid] || sid));
+    timeline.forEach((d, i) => {
+      const v = d.bySource[sid] || 0;
+      const lv = level(v, max);
+      const cell = seq(el('span', { class: `cell lv${lv} ${d.partial ? 'partial' : ''}`.trim(), role: 'cell', tabindex: v ? '0' : null, 'aria-label': `${names[sid]} ${d.key} ${v} 篇` }, v ? String(v) : ''), i);
+      cell.style.background = heatFill(lv);
+      const label = bucket === 'week' ? `${fmt(d.key)}–${fmt(d.end)} 這週` : d.key.replace(/-/g, '/');
+      const rows = [[heatFill(lv), names[sid], v], [null, '當日五家合計', d.total]];
+      cell.addEventListener('pointermove', (e) => showTip(e, d.partial ? `${label}（收錄前）` : label, rows));
+      cell.addEventListener('pointerleave', hideTip);
+      grid.append(cell);
+    });
+    grid.append(el('span', { class: 'r-total num', role: 'cell' }, String(total)));
+  });
+  // 末列：每日合計
+  grid.append(el('span', { class: 'r-name sum', role: 'rowheader' }, '合計'));
+  timeline.forEach((d) => grid.append(el('span', { class: `c-sum num ${d.partial ? 'partial' : ''}`.trim(), role: 'cell' }, d.total ? String(d.total) : '')));
+  grid.append(el('span', { class: 'r-total num sum', role: 'cell' }, String(timeline.reduce((a, d) => a + d.total, 0))));
+  const scale = el('div', { class: 'heat-scale label' }, '少', ...[1, 2, 3, 4, 5].map((lv) => {
+    const sw = el('i', { class: 'sw' });
+    sw.style.background = heatFill(lv);
+    return sw;
+  }), '多', `（每格最多 ${max} 篇）`);
+  return el('div', { class: 'heat-wrap' }, grid, scale);
+}
+
+/**
+ * 廣告主×媒體矩陣：點的面積＝篇數，客戶綠、名單外灰，點旁標數字。
+ * advertisers: [{ name, isClient, industry, articles, bySource }]
+ */
+export function dotMatrix(advertisers, sourceIds, names) {
+  const max = Math.max(1, ...advertisers.flatMap((a) => Object.values(a.bySource || {})));
+  const grid = el('div', { class: 'matrix anim', role: 'table', 'aria-label': '廣告主在各家媒體的廣編篇數' });
+  grid.style.setProperty('--cols', String(sourceIds.length));
+  grid.append(el('span', { class: 'h-corner', role: 'columnheader' }, '廣告主'), ...sourceIds.map((sid) => el('span', { class: 'h-media', role: 'columnheader' }, names[sid] || sid)), el('span', { class: 'h-total', role: 'columnheader' }, '合計'));
+  advertisers.forEach((a, r) => {
+    grid.append(el('span', { class: 'r-name', role: 'rowheader' }, el('b', {}, a.name), el('span', { class: 'label' }, `${a.isClient ? '客戶' : '名單外'}・${a.industry || '未分類'}`)));
+    sourceIds.forEach((sid, c) => {
+      const v = a.bySource?.[sid] || 0;
+      const cell = el('span', { class: 'm-cell', role: 'cell', 'aria-label': `${a.name} 在 ${names[sid]} ${v} 篇` });
+      if (v) {
+        const d = 10 + Math.sqrt(v / max) * 22;
+        const dot = seq(el('i', { class: `dot ${a.isClient ? 'client' : 'outside'}` }), r + c);
+        dot.style.width = `${d}px`;
+        dot.style.height = `${d}px`;
+        cell.append(dot, el('span', { class: 'num' }, String(v)));
+        cell.addEventListener('pointermove', (e) => showTip(e, a.name, [[a.isClient ? 'var(--c-accent)' : 'var(--c-line-strong)', names[sid], v], [null, '五家合計', a.articles]]));
+        cell.addEventListener('pointerleave', hideTip);
+      }
+      grid.append(cell);
+    });
+    grid.append(el('span', { class: 'r-total num', role: 'cell' }, String(a.articles)));
+  });
+  return grid;
+}
+
+/**
+ * 檔期時間軸（甘特）：每列一檔，橫條＝起訖，進行中的右端開口。
+ * items: [{ advertiser, isClient, start, end, n, exec, bySource, theme, active }]
+ */
+export function gantt(items, range, names) {
+  const t = (d) => Date.parse(`${d}T00:00:00Z`);
+  const t0 = t(range.from);
+  const span = t(range.to) - t0 + 86400e3;
+  const pos = (d) => Math.min(100, Math.max(0, ((t(d) - t0) / span) * 100));
+  const fmt = (d) => d.slice(5).replace('-', '/');
+  const ticks = [0, 0.25, 0.5, 0.75].map((p) => new Date(t0 + p * span).toISOString().slice(0, 10));
+  const box = el('div', { class: 'gantt anim' });
+  box.append(el('div', { class: 'g-row g-axis' }, el('span'), el('span', { class: 'g-track' }, ...ticks.map((d) => {
+    const tk = el('span', { class: 'g-tick label' }, fmt(d));
+    tk.style.left = `${pos(d)}%`;
+    return tk;
+  }), (() => {
+    const tk = el('span', { class: 'g-tick end label' }, fmt(range.to));
+    tk.style.right = '0';
+    return tk;
+  })())));
+  items.forEach((c, i) => {
+    const left = pos(c.start < range.from ? range.from : c.start);
+    const right = pos(c.end) + (100 / (span / 86400e3));
+    const bar = seq(el('span', { class: `g-bar ${c.isClient ? 'client' : 'outside'} ${c.active ? 'active' : ''} ${c.start < range.from ? 'cut' : ''}`.trim() }), i);
+    bar.style.left = `${left}%`;
+    bar.style.width = `${Math.max(1.2, right - left)}%`;
+    const media = Object.entries(c.bySource || {}).sort((a, b) => b[1] - a[1]).map(([s, n]) => `${names[s] || s} ${n}`);
+    const rows = [[null, '走期', `${fmt(c.start)}–${fmt(c.end)}`], [null, '篇數', c.n], ...(c.exec ? [[null, '其中高層專訪', c.exec]] : []), ...media.map((m) => [null, m.replace(/ \d+$/, ''), m.match(/\d+$/)[0]])];
+    const row = el(
+      'div',
+      { class: 'g-row' },
+      el('span', { class: 'g-name' }, el('b', {}, c.advertiser), c.active ? el('span', { class: 'tag good' }, '進行中') : null, el('span', { class: 'label' }, `${c.theme ? `${c.theme}・` : ''}${c.n} 篇・${Object.keys(c.bySource || {}).length} 家媒體`)),
+      el('span', { class: 'g-track' }, bar)
+    );
+    row.addEventListener('pointermove', (e) => showTip(e, `${c.advertiser}${c.theme ? `：${c.theme}` : ''}`, rows));
+    row.addEventListener('pointerleave', hideTip);
+    box.append(row);
+  });
+  return box;
 }
 
 /**
@@ -149,10 +194,10 @@ export function barList(rows, { max = null, unit = '篇' } = {}) {
   const top = max ?? Math.max(1, ...rows.map((r) => r.value));
   return el(
     'ol',
-    { class: 'barlist' },
-    ...rows.map((r) => {
+    { class: 'barlist anim' },
+    ...rows.map((r, i) => {
       const parts = r.parts || [[r.color || 'var(--c-accent)', r.value, '']];
-      const bar = el('span', { class: 'track' }, ...parts.filter(([, v]) => v > 0).map(([c, v]) => el('i', { style: `width:${(v / top) * 100}%;background:${c}` })));
+      const bar = seq(el('span', { class: 'track' }, ...parts.filter(([, v]) => v > 0).map(([c, v]) => el('i', { style: `width:${(v / top) * 100}%;background:${c}` }))), i);
       const li = el('li', {}, el('span', { class: 'name' }, r.label, r.tag || null, r.sub ? el('span', { class: 'label' }, r.sub) : null), bar, el('span', { class: 'v num' }, String(r.value)));
       const tipRows = parts.length > 1 ? parts.map(([c, v, name]) => [c, name, v]) : [[parts[0][0], r.sub || unit, r.value]];
       li.addEventListener('pointermove', (e) => showTip(e, r.label, tipRows));

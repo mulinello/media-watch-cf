@@ -62,3 +62,22 @@ test('90 天以週為單位', () => {
   assert.equal(wk.total, 2);
   assert.equal(wk.end, '2026-12-13');
 });
+
+test('廣告主附各家篇數；未辨識占比', () => {
+  const d = buildDashboard({ rows: [R('a', '2026-12-12', '甲'), R('b', '2026-12-12', '甲', { source: 'cw' }), R('c', '2026-12-12')], range: dashRange(7, now), sourceIds: S, now });
+  assert.deepEqual(d.advertisers[0].bySource, { bt: 1, cw: 1 });
+  assert.equal(Math.round(d.kpi.unidentified.share * 100), 33);
+});
+
+test('檔期時間軸：期間前就結束的不列，進行中排前面', async () => {
+  const { timelineCampaigns } = await import('../src/core/dashboard.js');
+  const t = timelineCampaigns(
+    [
+      { name: '甲', isClient: true, campaigns: [{ start: '2026-12-01', end: '2026-12-05', n: 2, exec: 0, bySource: {}, theme: null, active: false }, { start: '2026-10-01', end: '2026-10-05', n: 1, exec: 0, bySource: {}, theme: null, active: false }] },
+      { name: '乙', isClient: false, campaigns: [{ start: '2026-12-10', end: '2026-12-12', n: 3, exec: 1, bySource: {}, theme: 'x', active: true }] },
+    ],
+    dashRange(30, now)
+  );
+  assert.equal(t.total, 2);
+  assert.deepEqual(t.items.map((c) => c.advertiser), ['乙', '甲']);
+});

@@ -1,10 +1,11 @@
 // 首頁（總覽）：KPI、每日廣編趨勢、今天要處理、各家分布、廣告主排行、產業分布、五家今日狀態
 import { el, td, table, safeUrl, icon } from '../dom.js';
 import { api } from '../api.js';
-import { stackedBars, legend, barList, sparkline, mediaColor } from '../charts.js';
+import { heatmap, dotMatrix, gantt, legend, barList, sparkline, countUp } from '../charts.js';
 
 const RANGES = [7, 30, 90];
 let days = 30;
+let animated = false; // KPI 數字只在第一次載入時跳動
 
 function todoItems(o, go) {
   const src = Object.entries(o.sources);
@@ -44,7 +45,8 @@ function delta(k) {
 }
 
 function kpi(label, value, unit, sub, spark) {
-  return el('section', { class: 'card kpi' }, el('h3', {}, label), el('p', { class: 'kpi-v' }, el('span', { class: 'num' }, String(value)), el('span', { class: 'unit' }, unit)), el('div', { class: 'kpi-foot' }, sub, spark));
+  const n = countUp(el('span', { class: 'num' }), value, { once: !animated });
+  return el('section', { class: 'card kpi' }, el('h3', {}, label), el('p', { class: 'kpi-v' }, n, el('span', { class: 'unit' }, unit)), el('div', { class: 'kpi-foot' }, sub, spark));
 }
 
 function card(title, aside, ...body) {
@@ -98,16 +100,19 @@ export default async function today({ go, refreshNav, store }) {
       ? el('p', { class: 'notice' }, `系統自 ${r.coverageStart.replace(/-/g, '/')} 開始收錄，目前累積 ${covDays} 天。之前的日期只有各站清單上還留著的舊文，數量偏低；與前期的比較要等資料滿 ${r.days * 2} 天才會出現。`)
       : null;
 
-  const spk = d.timeline.filter((t) => !t.partial).map((t) => t.total);
+  // 收錄滿 14 天才畫迷你趨勢線，之前改寫累積天數
+  const spk = covDays >= 14 ? d.timeline.filter((t) => !t.partial).map((t) => t.total) : [];
   const k = d.kpi;
+  const pct = Math.round((k.unidentified.share || 0) * 100);
   const kpis = el(
     'div',
     { class: 'kpis' },
-    kpi('確定廣編', k.sponsored.value, '篇', delta(k.sponsored), sparkline(spk)),
+    kpi('確定廣編', k.sponsored.value, '篇', delta(k.sponsored), spk.length ? sparkline(spk) : covDays ? el('span', { class: 'label' }, `已累積 ${covDays} 天`) : null),
     kpi('高層專訪', k.exec.value, '篇', delta(k.exec)),
-    kpi('廣告主', k.advertisers.value, '家', el('span', { class: 'delta' }, `客戶 ${k.advertisers.clients}・名單外 ${k.advertisers.outside}${k.advertisers.newcomers == null ? '' : `・本期新進 ${k.advertisers.newcomers}`}`)),
-    kpi('進行中檔期', k.activeCampaigns.value, '檔', el('span', { class: 'delta muted' }, `近 14 天仍有新文；未辨識廣告主 ${k.unidentified.value} 篇`))
+    kpi('廣告主', k.advertisers.value, '家', el('span', { class: 'delta' }, `客戶 ${k.advertisers.clients}・名單外 ${k.advertisers.outside}${k.advertisers.newcomers == null ? '' : `・本期新進 ${k.advertisers.newcomers}`}`, el('br'), el('span', { class: pct >= 30 ? 'warn' : 'muted' }, `另有 ${pct}% 的文章未辨識廣告主`))),
+    kpi('進行中檔期', k.activeCampaigns.value, '檔', el('span', { class: 'delta muted' }, '近 14 天仍有新文的廣告主'))
   );
+  animated = true;
 
   const tl = d.timeline;
   const unitWord = r.bucket === 'week' ? '每週' : '每日';
@@ -122,9 +127,9 @@ export default async function today({ go, refreshNav, store }) {
     )
   );
   const trend = card(
-    `${unitWord}確定廣編`,
-    legend(ids.map((s, i) => [mediaColor(i), names[s]])),
-    tl.some((t) => t.total > 0) ? stackedBars(tl, ids, names, { bucket: r.bucket }) : el('div', { class: 'empty' }, el('strong', {}, '這段期間沒有確定廣編'), '換長一點的期間看看'),
+    `各家${unitWord}確定廣編`,
+    el('span', { class: 'label' }, '格內數字＝篇數，顏色越深越多'),
+    tl.some((t) => t.total > 0) ? heatmap(tl, ids, names, { bucket: r.bucket }) : el('div', { class: 'empty' }, el('strong', {}, '這段期間沒有確定廣編'), '換長一點的期間看看'),
     trendTable
   );
 
@@ -145,43 +150,22 @@ export default async function today({ go, refreshNav, store }) {
 
   const todo = card(`今天要處理 ${items.length} 件`, null, todoList(items));
 
-  const maxSrc = Math.max(1, ...d.sources.map((x) => x.sponsored + x.exec));
-  const bySource = card(
-    '各家廣編量',
-    legend([
-      ['var(--c-sponsored)', '確定廣編'],
-      ['var(--c-exec)', '高層專訪'],
-    ]),
-    barList(
-      [...d.sources]
-        .sort((a, b) => b.sponsored + b.exec - (a.sponsored + a.exec))
-        .map((x) => ({
-          label: names[x.id],
-          value: x.sponsored + x.exec,
-          parts: [
-            ['var(--c-sponsored)', x.sponsored, '確定廣編'],
-            ['var(--c-exec)', x.exec, '高層專訪'],
-          ],
-        })),
-      { max: maxSrc }
-    )
+  const advCard = card(
+    '廣告主 × 媒體',
+    el('span', { class: 'viz-legend-wrap' }, legend([
+      ['var(--c-accent)', '客戶名單內'],
+      ['var(--c-line-strong)', '名單外'],
+    ]), el('button', { type: 'button', class: 'btn', onclick: () => go('advertisers') }, `全部 ${d.advertiserCount} 家`)),
+    d.advertisers.length ? dotMatrix(d.advertisers, ids, names) : el('p', { class: 'label' }, '這段期間還沒有辨識出廣告主'),
+    el('p', { class: 'label' }, `點越大篇數越多；依期間篇數排序，列出前 ${d.advertisers.length} 家。`)
   );
 
-  const advCard = card(
-    `廣告主前 ${Math.min(10, d.advertisers.length)} 名`,
-    el('button', { type: 'button', class: 'btn', onclick: () => go('advertisers') }, `全部 ${d.advertiserCount} 家`),
-    d.advertisers.length
-      ? barList(
-          d.advertisers.map((a) => ({
-            label: a.name,
-            tag: a.isClient ? null : el('span', { class: 'tag editorial' }, '名單外'),
-            sub: `${a.industry || '未分類'}・${a.sources.map((s) => names[s] || s).join('、')}`,
-            value: a.articles,
-            color: a.isClient ? 'var(--c-accent)' : 'var(--c-line-strong)',
-          }))
-        )
-      : el('p', { class: 'label' }, '這段期間還沒有辨識出廣告主'),
-    el('p', { class: 'label' }, '綠色為客戶名單內，灰色為名單外。')
+  const camp = d.campaigns || { items: [], total: 0 };
+  const ganttCard = card(
+    '檔期時間軸',
+    el('span', { class: 'label' }, `期間內 ${camp.total} 檔${camp.total > camp.items.length ? `，列出 ${camp.items.length} 檔` : ''}；同一廣告主相隔 21 天內算同一檔`),
+    camp.items.length ? gantt(camp.items, r, names) : el('p', { class: 'label' }, '這段期間還沒有可推估的檔期（需辨識出廣告主）'),
+    el('p', { class: 'label' }, '綠色為客戶、灰色為名單外；右端開口表示仍在進行。左端截斷表示檔期在期間前就開始。')
   );
 
   const indCard = card(
@@ -206,7 +190,8 @@ export default async function today({ go, refreshNav, store }) {
     note,
     kpis,
     el('div', { class: 'grid' }, el('div', { class: 'span-8' }, trend), el('div', { class: 'span-4' }, todo)),
-    el('div', { class: 'grid trio' }, el('div', { class: 'span-4' }, bySource), el('div', { class: 'span-4' }, advCard), el('div', { class: 'span-4' }, indCard)),
+    el('div', { class: 'grid' }, el('div', { class: 'span-8' }, advCard), el('div', { class: 'span-4' }, indCard)),
+    ganttCard,
     status,
     fresh.length ? card('今日新增的確定廣編', null, table(['媒體', '標題', '客戶'], fresh)) : null
   );

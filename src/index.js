@@ -5,7 +5,7 @@ import { startScan, handleDiscover, handleFetch, reclassifyAuthor, makeRuntime, 
 import { summarizeAdvertisers } from './core/advertisers.js';
 import { summarizeStats, parseRange, statsCsv } from './core/stats.js';
 import { campaignsByAdvertiser } from './core/campaigns.js';
-import { buildDashboard, dashRange } from './core/dashboard.js';
+import { buildDashboard, dashRange, timelineCampaigns } from './core/dashboard.js';
 import { finalize, summary, overview } from './report.js';
 import SETTINGS from '../config/settings.json' with { type: 'json' };
 import { validateClients, clean } from './validate.js';
@@ -123,9 +123,12 @@ async function api(req, env, url) {
   if (p === '/api/dashboard' && m === 'GET') {
     const days = [7, 30, 90].includes(Number(url.searchParams.get('days'))) ? Number(url.searchParams.get('days')) : 30;
     const range = dashRange(days);
-    const [rows, spans, coverageStart] = await Promise.all([db.ledgerSince(range.prevFrom), db.advertiserSpans(), db.coverageStart()]);
+    // 檔期往前多抓 21 天，期間開頭的檔期才不會被切掉起點
+    const campSince = new Date(Date.parse(`${range.from}T00:00:00Z`) - 21 * 86400e3).toISOString().slice(0, 10);
+    const [rows, spans, coverageStart, campRows] = await Promise.all([db.ledgerSince(range.prevFrom), db.advertiserSpans(), db.coverageStart(), db.ledgerForCampaigns({ since: campSince })]);
     return json({
       ...buildDashboard({ rows, advertisersAll: spans, range, sourceIds: SOURCE_IDS, coverageStart }),
+      campaigns: timelineCampaigns(campaignsByAdvertiser(campRows), range),
       names: Object.fromEntries(SOURCE_IDS.map((s) => [s, SETTINGS.sources[s].name])),
     });
   }
