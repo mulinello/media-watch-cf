@@ -319,19 +319,22 @@ ul.campaigns ul.plain { padding-left: var(--sp-3); }
 .heat-scale .sw { width: 16px; height: 12px; }
 
 /* 廣告主×媒體矩陣 */
-.matrix { display: grid; grid-template-columns: minmax(0, 12em) repeat(var(--cols), minmax(0, 1fr)) 3em; align-items: center; }
+/* 格子一律撐滿整列高度（不用 align-items: center），分隔線才會在同一高度；內容在格內用 flex 置中 */
+.matrix { display: grid; grid-template-columns: minmax(0, 12em) repeat(var(--cols), minmax(0, 1fr)) 3em; align-items: stretch; }
 .matrix > span { padding: 6px var(--sp-1); border-bottom: 1px solid var(--c-line); min-height: 48px; display: flex; align-items: center; }
 .matrix .h-corner, .matrix .h-media, .matrix .h-total { font-size: var(--text-label); color: var(--c-muted); font-weight: 700; min-height: 32px; border-bottom-color: var(--c-line-strong); }
 .matrix .h-media { justify-content: center; text-align: center; }
+.matrix .h-media .short { display: none; }
 .matrix .h-total, .matrix .r-total { justify-content: flex-end; }
 .matrix .r-name { flex-direction: column; align-items: flex-start; justify-content: center; min-width: 0; }
 .matrix .r-name b { color: var(--c-ink); font-weight: 500; }
 .matrix .r-name .label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
-.matrix .m-cell { justify-content: center; gap: 6px; }
+.matrix .m-cell { justify-content: center; }
+.matrix .dotwrap { position: relative; display: block; }
 .matrix .dot { display: block; border-radius: 50%; flex: none; }
 .matrix .dot.client { background: var(--c-accent); }
 .matrix .dot.outside { background: var(--c-line-strong); }
-.matrix .m-cell .num { font-size: var(--text-label); color: var(--c-text); min-width: 1.2em; }
+.matrix .m-cell .num { position: absolute; left: calc(100% + 6px); top: 50%; transform: translateY(-50%); font-size: var(--text-label); color: var(--c-text); white-space: nowrap; }
 .matrix .r-total { color: var(--c-ink); font-weight: 700; }
 .viz-legend-wrap { display: inline-flex; align-items: center; gap: var(--sp-3); flex-wrap: wrap; }
 
@@ -379,8 +382,12 @@ ul.campaigns ul.plain { padding-left: var(--sp-3); }
   /* 手機上 30 欄太窄：日期與每日合計收起，期間已寫在標題旁 */
   .heat.dense .h-day, .heat.dense .c-sum { font-size: 0; }
   .matrix { grid-template-columns: minmax(0, 6.5em) repeat(var(--cols), minmax(0, 1fr)) 2.2em; }
-  .matrix .h-media { font-size: 11px; writing-mode: vertical-rl; min-height: 64px; }
-  .matrix .m-cell { flex-direction: column; gap: 2px; }
+  .matrix > span { min-height: 64px; }
+  .matrix .h-corner, .matrix .h-media, .matrix .h-total { min-height: 32px; }
+  .matrix .h-media .full { display: none; }
+  .matrix .h-media .short { display: inline; }
+  .matrix .m-cell .num { left: 50%; top: calc(100% + 2px); transform: translateX(-50%); }
+  .matrix .dotwrap { margin-bottom: 16px; } /* 數字在點下方，預留空間讓點與數字一起置中 */
   .g-row { grid-template-columns: 1fr; gap: var(--sp-1); }
   .g-axis > span:first-child { display: none; }
 }
