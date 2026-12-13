@@ -38,7 +38,7 @@ export default async function stats() {
       holder.replaceChildren(el('p', { class: 'inline-msg error' }, `讀取失敗：${e.message}`));
       return;
     }
-    title.textContent = `競媒統計 ${d.range.from} 至 ${d.range.to}，廣編 ${d.total.articles} 篇`;
+    title.textContent = `競媒統計：廣編 ${d.total.sponsored} 篇、高層專訪 ${d.total.exec} 篇`;
     if (!d.total.articles) {
       holder.replaceChildren(empty('這段期間沒有廣編紀錄', '帳本從 2026-12-11 開始累積；更早的資料要匯入舊系統紀錄後才有。'));
       return;
@@ -48,7 +48,7 @@ export default async function stats() {
       const tr = el(
         'tr',
         {},
-        td('媒體', el('strong', {}, names[s] || s), 'title'),
+        td('媒體', el('strong', {}, names[s] || s), 'nowrap'),
         td('廣編', el('span', { class: 'num' }, String(b.sponsored)), 'nowrap'),
         td('高層專訪', el('span', { class: 'num' }, String(b.exec)), 'nowrap'),
         td('未辨識廣告主', el('span', { class: 'num' }, String(b.unidentified)), 'nowrap'),
@@ -62,7 +62,7 @@ export default async function stats() {
       el(
         'tr',
         { class: 'total' },
-        td('媒體', el('strong', {}, '合計'), 'title'),
+        td('媒體', el('strong', {}, '合計'), 'nowrap'),
         td('廣編', el('span', { class: 'num' }, String(t.sponsored)), 'nowrap'),
         td('高層專訪', el('span', { class: 'num' }, String(t.exec)), 'nowrap'),
         td('未辨識廣告主', el('span', { class: 'num' }, String(t.unidentified)), 'nowrap'),
