@@ -52,6 +52,7 @@
       "probeMax": 80,
       "missStop": 25,
       "browserFallback": true,
+      "browserDirect": true,
       "dailyMax": 80
     },
     "wealth": {
@@ -62,6 +63,6 @@
       "dailyMax": 40
     }
   },
-  "browser": { "dailySecondsBudget": 480 },
+  "browser": { "dailySecondsBudget": 560 },
   "notify": { "line": true, "maxItems": 30 }
 }

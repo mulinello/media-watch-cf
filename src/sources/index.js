@@ -148,17 +148,25 @@ const cw = {
   async discover(rt) {
     const s = rt.settings.sources.cw;
     let homeMax = 0;
+    const direct = s.browserDirect && (await browserAvailable(rt));
     try {
-      const r = await politeFetch(rt, s.homePage);
-      if (r.status === 200) for (const u of absLinks(r.text, s.homePage, CW_ART)) homeMax = Math.max(homeMax, idNum(u, CW_ART));
-      else rt.warn(`首頁 HTTP ${r.status}`);
+      if (direct) {
+        // 天下對 Workers 直接連線回 403，但放行有標示身分的 Browser Run，就只走這條，不浪費會被拒的請求
+        const [p] = await renderPages(rt, [s.homePage], { linkPattern: CW_ART, waitMs: 500 });
+        if (p.blocked) rt.warn(`首頁被擋（${p.status}），改用上次進度盲探`);
+        else for (const l of p.links || []) homeMax = Math.max(homeMax, idNum(l.url, CW_ART));
+      } else {
+        const r = await politeFetch(rt, s.homePage);
+        if (r.status === 200) for (const u of absLinks(r.text, s.homePage, CW_ART)) homeMax = Math.max(homeMax, idNum(u, CW_ART));
+        else rt.warn(`首頁 HTTP ${r.status}`);
+      }
     } catch (e) {
-      if (!e.blocked) throw e;
-      rt.warn(`首頁被擋（${e.status}），改用上次進度盲探`);
+      if (!e.blocked && !e.rateLimited && !e.quota) throw e;
+      rt.warn(`首頁讀不到（${e.status || e.message}），改用上次進度盲探`);
     }
     const saved = (await rt.db.getState('cursor:cw'))?.id;
     const cur = saved || Math.max(s.seedId, homeMax) - s.firstRunBack;
-    const top = homeMax || cur + s.probeMax; // 首頁被擋時只能從上次進度往後盲探
+    const top = homeMax || cur + s.probeMax; // 首頁讀不到時只能從上次進度往後盲探
     const start = Math.max(cur, top - s.probeMax);
     if (top - cur > s.probeMax) rt.warn(`落後 ${top - cur} 篇，只探最新 ${s.probeMax} 篇`);
     const items = [];
@@ -167,7 +175,10 @@ const cw = {
     return items; // 新到舊，額度不夠時先處理最新的
   },
   fetch: (rt, item) => fetchArticle(rt, item, cwStop),
-  // 一般抓取被擋時，用 Browser Run 補（同樣會被辨識為機器流量，可能一樣被擋）
+  // browserDirect 時整塊用一個 Browser Run 工作階段讀完（見 pipeline fetchAllChunk）
+  useFetchAll: (rt) => Boolean(rt.settings.sources.cw.browserDirect && rt.env.BROWSER),
+  fetchAll: (rt, items) => cwFetchAll(rt, items),
+  // 一般抓取被擋時，用 Browser Run 補
   async fetchBlocked(rt, items) {
     if (!rt.settings.sources.cw.browserFallback || !(await browserAvailable(rt))) return [];
     const pages = await renderPages(rt, items.slice(0, 15).map((i) => i.url), { waitMs: 500 });
@@ -175,7 +186,26 @@ const cw = {
       .filter((p) => p.html)
       .map((p) => ({ item: items.find((i) => i.url === p.url), art: parseArticle(p.html, 'cw', rt.ctx.signals) }));
   },
+  chunkSize: 15, // 一塊開一次瀏覽器
+  chunkDelaySeconds: 25, // 免費方案每 20 秒才能開一個新瀏覽器
 };
+
+async function cwFetchAll(rt, items) {
+  if (!(await browserAvailable(rt))) {
+    const e = new Error('Browser Run 今日額度已用完');
+    e.quota = true;
+    throw e;
+  }
+  const pages = await renderPages(rt, items.map((i) => i.url), { waitMs: 300 });
+  return pages.map((p) => {
+    const item = items.find((i) => i.url === p.url);
+    if (p.blocked) return { item, blocked: true, status: p.status };
+    // 編號不存在（404）或不是文章頁：當作探測落空
+    if (p.status !== 200 || !p.html) return { item, art: null };
+    const art = parseArticle(p.html, 'cw', rt.ctx.signals);
+    return { item, art: art?.title ? art : null };
+  });
+}
 
 // ---------- 財訊：前台是 SPA，用 Browser Run 看首頁清單 ----------
 const WEALTH_ART = /wealth\.com\.tw\/articles\/[0-9a-f-]{36}/;

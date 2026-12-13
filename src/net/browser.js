@@ -23,7 +23,15 @@ export async function renderPages(rt, urls, { linkPattern, waitMs = 1500 } = {})
     if (!rt.settings.allowedHosts.includes(new URL(u).hostname)) throw new Error(`網域不在白名單：${u}`);
   }
   const t0 = Date.now();
-  const browser = await puppeteer.launch(rt.env.BROWSER);
+  let browser;
+  try {
+    browser = await puppeteer.launch(rt.env.BROWSER);
+  } catch (e) {
+    // 免費方案每 20 秒只能開一個新瀏覽器、每天 10 分鐘。這是我們自己的額度，不是對方網站擋人。
+    if (/time limit/i.test(e.message)) e.quota = true;
+    else if (/429|rate limit/i.test(e.message)) e.rateLimited = true;
+    throw e;
+  }
   const out = [];
   try {
     const page = await browser.newPage();

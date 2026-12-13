@@ -68,14 +68,20 @@ export async function handleDiscover(env, { source, day }) {
   }
   const size = src.chunkSize || rt.settings.chunkSize;
   const msgs = [];
-  for (let i = 0; i < fresh.length; i += size) msgs.push({ body: { type: 'fetch', source, day, items: fresh.slice(i, i + size) } });
+  // 走 Browser Run 的來源要錯開送出：免費方案每 20 秒才能開一個新瀏覽器
+  const gap = src.useFetchAll?.(rt) ? src.chunkDelaySeconds || 0 : 0;
+  for (let i = 0; i < fresh.length; i += size) {
+    const m = { body: { type: 'fetch', source, day, items: fresh.slice(i, i + size) } };
+    if (gap) m.delaySeconds = gap * (msgs.length + 1);
+    msgs.push(m);
+  }
   for (let i = 0; i < msgs.length; i += 100) await env.QUEUE.sendBatch(msgs.slice(i, i + 100));
   Object.assign(rt.stats, { listed, fresh: fresh.length, chunks: msgs.length });
   await rt.db.logRun(day, source, 'discover', rt.stats, rt.warnings);
   return rt.stats;
 }
 
-export async function handleFetch(env, { source, day, items }) {
+export async function handleFetch(env, { source, day, items, attempt = 0 }) {
   const rt = await makeRuntime(env, source);
   if (await rt.db.getState(`blocked:${source}:${day}`)) {
     await rt.db.logRun(day, source, 'fetch', { skipped: items.length, reason: 'blocked-today' }, []);
@@ -83,6 +89,7 @@ export async function handleFetch(env, { source, day, items }) {
   }
   rt.ctx = await rt.db.loadContext();
   const src = SOURCES[source];
+  if (src.fetchAll && src.useFetchAll?.(rt)) return fetchAllChunk(env, rt, src, { source, day, items, attempt });
   const rows = [];
   const pendingBlocked = [];
   let blocked = false;
@@ -178,6 +185,42 @@ export async function startReclassify(env, reason) {
   await db.setState('reclassify', s);
   await env.QUEUE.send({ type: 'reclassify', after: '' });
   return s;
+}
+
+// 整塊交給來源自己抓（例如一個 Browser Run 工作階段讀完整塊），省下每次開瀏覽器的額度
+async function fetchAllChunk(env, rt, src, { source, day, items, attempt }) {
+  let results = [];
+  try {
+    results = await src.fetchAll(rt, items);
+  } catch (e) {
+    if (e.rateLimited && attempt < 3) {
+      rt.warn(`Browser Run 開新瀏覽器太頻繁，${30 * (attempt + 1)} 秒後重試這一塊`);
+      await env.QUEUE.send({ type: 'fetch', source, day, items, attempt: attempt + 1 }, { delaySeconds: 30 * (attempt + 1) });
+    } else {
+      rt.warn(e.quota ? 'Browser Run 今日額度已用完，明天再補' : `抓取失敗：${e.message}`);
+      rt.stats.errors = (rt.stats.errors || 0) + 1;
+    }
+    Object.assign(rt.stats, { items: items.length, stored: 0, kept: 0 });
+    await rt.db.logRun(day, source, 'fetch', rt.stats, rt.warnings);
+    return;
+  }
+  const rows = [];
+  for (const r of results) {
+    if (r.blocked) {
+      rt.warn(`被擋（${r.status}）：${r.item.url}，今天停止此來源`);
+      await rt.db.setState(`blocked:${source}:${day}`, { at: Date.now(), status: r.status });
+      break;
+    }
+    if (!r.art) {
+      rt.stats.miss = (rt.stats.miss || 0) + 1;
+      continue;
+    }
+    const row = build(rt, r.item, r.art);
+    if (row) rows.push(row);
+  }
+  await rt.db.upsertMany(rows);
+  Object.assign(rt.stats, { items: items.length, stored: rows.length, kept: rows.filter((r) => r.kept).length });
+  await rt.db.logRun(day, source, 'fetch', rt.stats, rt.warnings);
 }
 
 export async function handleReclassify(env, { after }) {
