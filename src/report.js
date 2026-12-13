@@ -1,6 +1,7 @@
 // 每日收尾：自動歸類常見作者、清除過期資料、產生日報並推 LINE。
 // summary() 是給 AI 助理讀的精簡摘要（50 行以內），避免把整份資料讀進對話耗 token。
 import { makeRuntime, reclassifyAuthor, today } from './pipeline.js';
+import { campaignsByAdvertiser } from './core/campaigns.js';
 import { summarizeAdvertisers } from './core/advertisers.js';
 
 const LABEL = { sponsored: '確定廣編', exec: '高層專訪', suspect: '疑似廣編', editorial: '一般報導' };
@@ -101,6 +102,11 @@ export async function summary(env) {
   const adv = summarizeAdvertisers(await db.ledgerGroups());
   const pick = (f) => adv.filter((a) => a.flags.includes(f)).slice(0, 8).map((a) => `${a.name}(${a.total})`).join('、') || '無';
   out.push(`新進廣告主：${pick('new')}`, `換媒體：${pick('switch')}`, `名單外企業：${pick('candidate')}`);
+  const since = new Date(Date.now() + 8 * 3600e3 - 120 * 86400e3).toISOString().slice(0, 10);
+  const running = campaignsByAdvertiser(await db.ledgerForCampaigns({ since }))
+    .flatMap((x) => x.campaigns.filter((c) => c.active).map((c) => ({ name: x.name, ...c })))
+    .sort((x, y) => y.n - x.n);
+  out.push(`進行中檔期 ${running.length} 檔：${running.slice(0, 8).map((c) => `${c.name}「${c.theme.slice(0, 12)}」${c.start.slice(5)}起${c.n}篇`).join('、') || '無'}`);
   const issues = healthIssues(runs, settings);
   if (issues.length) out.push(`異常：${issues.slice(0, 5).join('；')}`);
   out.push(`待判定作者前 10：${pending.map((p) => `${p.name}(${p.n})`).join('、') || '無'}`);

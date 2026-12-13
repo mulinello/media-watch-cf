@@ -4,6 +4,7 @@ import { DB } from './db.js';
 import { startScan, handleDiscover, handleFetch, reclassifyAuthor, makeRuntime, startReclassify, handleReclassify } from './pipeline.js';
 import { summarizeAdvertisers } from './core/advertisers.js';
 import { summarizeStats, parseRange, statsCsv } from './core/stats.js';
+import { campaignsByAdvertiser } from './core/campaigns.js';
 import { finalize, summary, overview } from './report.js';
 import SETTINGS from '../config/settings.json' with { type: 'json' };
 import { validateClients, clean } from './validate.js';
@@ -104,6 +105,18 @@ async function api(req, env, url) {
       });
     }
     return json({ range, names, ...stats });
+  }
+  // 檔期推估：不帶 name 時回近 days 天（預設 365）各家檔期摘要；帶 name 時回該家全部檔期與文章
+  if (p === '/api/campaigns' && m === 'GET') {
+    const name = clean(url.searchParams.get('name'), 80);
+    if (name) {
+      const [a] = campaignsByAdvertiser(await db.ledgerForCampaigns({ advertiser: name }));
+      return json(a || { name, campaigns: [] });
+    }
+    const days = Math.min(Math.max(Number(url.searchParams.get('days')) || 365, 7), 730);
+    const since = new Date(Date.now() + 8 * 3600e3 - days * 86400e3).toISOString().slice(0, 10);
+    const list = campaignsByAdvertiser(await db.ledgerForCampaigns({ since }));
+    return json({ since, advertisers: list.map((a) => ({ ...a, campaigns: a.campaigns.map(({ articles: _a, ...c }) => c) })) });
   }
   if (p === '/api/advertiser' && m === 'GET') {
     const name = clean(url.searchParams.get('name'), 80);
