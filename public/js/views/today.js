@@ -18,12 +18,14 @@ export default async function today({ go, refreshNav, store }) {
   if (blocked.length) items.push({ n: blocked.length, what: `家今天被擋：${blocked.map(([, s]) => s.name).join('、')}`, hint: '已停止當天抓取，不會重試；連續數天被擋要調整抓取方式', act: ['執行紀錄', () => go('runs')], bad: true });
   const hourTpe = Number(new Date().toLocaleString('en-US', { timeZone: 'Asia/Taipei', hour: 'numeric', hour12: false }));
   if (notRun.length && hourTpe >= 11) items.push({ n: notRun.length, what: `家今天尚未執行：${notRun.map(([, s]) => s.name).join('、')}`, hint: '09:00 排程應已完成；可能是排程或佇列異常', act: ['執行紀錄', () => go('runs')], bad: true });
+  for (const h of o.health || []) items.push({ n: '!', what: h, hint: '系統自動檢查執行紀錄發現的異常，日報也會列出', act: ['執行紀錄', () => go('runs')], bad: true });
+  if (o.reclassify?.status === 'running') items.push({ n: `${o.reclassify.done}`, what: `／${o.reclassify.total} 篇重判中`, hint: o.reclassify.reason, act: ['重新整理', () => go('today')] });
   if (warned.length) items.push({ n: warned.length, what: `家有警告：${warned.map(([, s]) => s.name).join('、')}`, hint: warned[0][1].warnings[0], act: ['執行紀錄', () => go('runs')], bad: true });
 
   const list = el('ol', { class: 'todo' });
   if (!items.length) {
     list.append(
-      el('li', { class: 'ok' }, el('span', { class: 'n num' }, '0'), el('span', { class: 'what' }, '今天沒有要處理的事', el('span', { class: 'label' }, '已檢查：今日新增廣編與高層專訪、待判定作者、五家被擋與警告')), el('span'))
+      el('li', { class: 'ok' }, el('span', { class: 'n num' }, '0'), el('span', { class: 'what' }, '今天沒有要處理的事', el('span', { class: 'label' }, '已檢查：今日新增廣編與高層專訪、待判定作者、五家被擋與警告、清單歸零、批次未完成、抓取失敗率、連續無收錄')), el('span'))
     );
   }
   for (const it of items) {

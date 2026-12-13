@@ -89,7 +89,7 @@ h3 { font-size: var(--text-lead); color: var(--c-ink); margin: var(--sp-5) 0 var
 
 /* 篩選列 */
 .filters { display: flex; flex-wrap: wrap; gap: var(--sp-2); align-items: center; margin-bottom: var(--sp-3); }
-.filters select, .filters input, td input, .field {
+.filters select, .filters input, td input, td select, .field {
   min-height: 36px; padding: 0 var(--sp-2); font: inherit; color: var(--c-ink);
   border: 1px solid var(--c-line-strong); border-radius: var(--r-2); background: var(--c-surface);
 }
@@ -160,3 +160,12 @@ h3 { font-size: var(--text-lead); color: var(--c-ink); margin: var(--sp-5) 0 var
   .table td.actions { text-align: left; }
   .table td input { width: 100%; }
 }
+
+/* 廣告主：展開的文章清單 */
+ul.plain { list-style: none; margin: 0; padding: 0; }
+ul.plain li { padding: var(--sp-1) 0; border-bottom: 1px solid var(--c-line); }
+ul.plain li:last-child { border-bottom: 0; }
+.table tr.detail td { background: var(--c-bg); }
+.table td.flags .tag + .tag { margin-left: var(--sp-1); }
+/* 長網址、長警告文字斷行，避免手機大字級出現橫向捲動 */
+.todo .what, .table td { overflow-wrap: anywhere; }

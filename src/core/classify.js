@@ -114,7 +114,8 @@ export function classify(item, ctx) {
   if (ak.kind === 'org-client') strong.push('作者是客戶名單上的公司');
   const strongHit = signals.strongMarks.filter((m) => termIn(markText, m) || (ak.kind !== 'reprint' && termIn(author, m)));
   if (strongHit.length) strong.push(`標題摘要有廣編字樣：${strongHit.slice(0, 3).join('、')}`);
-  const bodyHit = item.body ? signals.bodyMarks.filter((m) => termIn(item.body, m)) : [];
+  // 抓取時已在內文比對過的字樣（bodyMarks），或測試直接給的內文（body）
+  const bodyHit = item.bodyMarks?.length ? item.bodyMarks : item.body ? signals.bodyMarks.filter((m) => termIn(item.body, m)) : [];
   if (bodyHit.length) strong.push(`內文有廣編字樣：${bodyHit.slice(0, 3).join('、')}`);
 
   if (strong.length) {

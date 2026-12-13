@@ -4,8 +4,31 @@
 // 新增一家媒體：在這裡加一個物件，並把網域加進 config/settings.json 的 allowedHosts。
 import { politeFetch } from '../net/http.js';
 import { renderPages, browserAvailable } from '../net/browser.js';
-import { parseArticle, parseSitemap, absLinks, decode } from '../core/parse.js';
-import { norm } from '../core/classify.js';
+import { parseArticle, parseSitemap, absLinks, decode, headAuthor } from '../core/parse.js';
+import { norm, authorKind } from '../core/classify.js';
+
+// 作者是這幾種時，光看 head 判斷不了，才續讀內文找「本文為廣編」「委刊」等字樣
+const NEEDS_BODY = new Set(['unknown', 'none', 'org-weak', 'team']);
+/** 先讀到 </head>；作者不是已知記者（或媒體自家記者頁）時，續讀到 </article> 或上限為止 */
+export const headThenBody = (rt, source) => () => {
+  let headLen = 0;
+  return {
+    test(win, full) {
+      if (!headLen) {
+        if (!/<\/head>/i.test(win)) return false;
+        const { author, authorUrl } = headAuthor(full);
+        const staff = source === 'storm' && /storm\.mg\/(author|authors|writer)\//i.test(authorUrl);
+        if (staff || !NEEDS_BODY.has(authorKind(author, rt.ctx).kind)) return true;
+        // 每批最多續讀幾篇：記者名冊還沒收斂時（上線初期）避免整批都下載內文
+        if ((rt.stats.bodyReads || 0) >= (rt.settings.bodyReadPerChunk ?? 4)) return true;
+        headLen = full.length;
+        rt.stats.bodyReads = (rt.stats.bodyReads || 0) + 1;
+        return false;
+      }
+      return /<\/article>/i.test(win) || full.length - headLen > (rt.settings.bodyReadMaxBytes || 250000);
+    },
+  };
+};
 
 const idNum = (u, re) => Number(u.match(re)?.[1] || 0);
 
@@ -41,8 +64,8 @@ const storm = {
     }
     return items;
   },
-  // 作者在 <head> 的 JSON-LD；讀到 </head> 就斷線（實測整頁 780 KB，head 約 60 KB）
-  fetch: (rt, item) => fetchArticle(rt, item, /<\/head>/i),
+  // 作者在 <head> 的 JSON-LD；已知記者讀到 </head> 就斷線（實測整頁 780 KB，head 約 60 KB），其餘續讀內文
+  fetch: (rt, item) => fetchArticle(rt, item, headThenBody(rt, 'storm')),
 };
 
 // ---------- 今周刊：news-sitemap.xml 給最新 200 篇 ----------
@@ -59,7 +82,7 @@ const bt = {
       .filter((x) => BT_POST.test(x.url))
       .map((x) => ({ ...x, source: 'bt' }));
   },
-  fetch: (rt, item) => fetchArticle(rt, item, /<\/head>/i),
+  fetch: (rt, item) => fetchArticle(rt, item, headThenBody(rt, 'bt')),
 };
 
 // ---------- 商業周刊：首頁 ＋ 廣編（/indep/）編號探測 ----------
