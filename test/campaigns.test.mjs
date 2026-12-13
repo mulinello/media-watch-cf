@@ -44,6 +44,7 @@ test('沒有系列名時取標題共同關鍵字，排除廣告主名', () => {
   assert.ok(t.theme.includes('高齡照護'), t.theme);
   assert.ok(!t.theme.includes('國泰'));
   assert.equal(themeOf(['台積電ESG論壇揭幕 半導體綠色製造', '半導體綠色製造的關鍵', 'AI 與綠色製造'], '台積電').theme, '綠色製造・半導體', '相接的片段不重複列');
+  assert.ok(!themeOf(['黃仁勳恢復輝達執行長職務', '黃仁勳不該當輝達執行長', '輝達執行長聽證'], '輝達').theme.includes('達執'), '不切出跨廣告主名的片段');
   assert.equal(themeOf(['只有一篇的標題'], 'x').basis, 'title');
 });
 

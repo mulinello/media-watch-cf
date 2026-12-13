@@ -64,7 +64,9 @@ export function themeOf(titles, advertiser) {
   const clean = titles.map((t) => String(t || '').trim()).filter(Boolean);
   const series = seriesOf(clean);
   if (series) return { theme: series, basis: 'series' };
-  const kw = keywordsOf(clean, advertiser);
+  // 先把廣告主名從標題挖掉再切字詞，避免切出「達執行長」這種跨名稱的片段
+  const adv = String(advertiser || '');
+  const kw = keywordsOf(adv.length >= 2 ? clean.map((t) => t.split(adv).join(' ')) : clean, advertiser);
   if (kw.length) return { theme: kw.join('・'), basis: 'keywords' };
   return { theme: clean[0] ? clean[0].slice(0, 40) : '', basis: 'title' };
 }

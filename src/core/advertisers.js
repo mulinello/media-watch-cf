@@ -1,6 +1,6 @@
 // 廣告主歸戶：把一篇確定廣編／高層專訪對應到「哪家企業出的錢」。純函式，Workers 與測試共用。
 // 來源有兩種：命中客戶名單的企業（is_client=1），以及作者欄的機構名（名單外，列為潛在客戶）。
-import { authorKind, norm } from './classify.js';
+import { authorKind, norm, termIn } from './classify.js';
 
 const LEDGER_VERDICTS = new Set(['sponsored', 'exec']);
 // 歸戶時去掉公司型態字尾，「台灣電力股份有限公司」與「台灣電力」算同一家
@@ -18,12 +18,54 @@ export function clientIndex(clients) {
  * @param row  已判定的文章（verdict、clients、author、date、firstSeen…）
  * @returns [{ advertiser, isClient, industry }]，同一篇不重複
  */
+// 「X攜手Y」「X聯手Y」：廣編標題常以出錢的企業開頭，X 就是廣告主，標題裡其他企業多半只是話題
+const PARTNER = /(?:^|[\s，,、。：:；;｜|「」『』《》！？!?（）()])([\u4e00-\u9fffA-Za-z0-9&]{2,12}?)(?:攜手|聯手)/;
+const NOT_ORG = new Set(['政府', '企業', '業者', '產官學', '民眾', '台灣', '臺灣', '雙方', '各界', '業界', '社區', '我們']);
+
+/** 標題「X攜手」的 X；找不到或不像企業時回 null */
+export function leadOrg(title) {
+  const m = String(title || '').match(PARTNER);
+  if (!m) return null;
+  const x = m[1].trim();
+  return NOT_ORG.has(x) ? null : x;
+}
+
+/** 文章裡「夠顯眼」的客戶：出現在標題或作者欄，或摘要提到兩次以上；摘要順帶一提不算出錢的廣告主 */
+function prominentClients(row, ctx) {
+  const title = row.title || '';
+  const author = row.author || '';
+  const summary = row.summary || '';
+  const out = [];
+  for (const ind of ctx.clients?.industries || []) {
+    for (const c of ind.clients) {
+      const names = [c.name, ...(c.aliases || [])];
+      if (names.some((n) => termIn(title, n) || termIn(author, n) || summary.split(n).length - 1 >= 2)) out.push(c.name);
+    }
+  }
+  return out;
+}
+
+/**
+ * @param row  已判定的文章（verdict、clients、title、summary、author…）
+ * @returns [{ advertiser, isClient, industry }]，同一篇不重複
+ */
 export function advertisersOf(row, ctx, idx = clientIndex(ctx.clients)) {
   if (!LEDGER_VERDICTS.has(row.verdict)) return [];
+  // 高層專訪只有標題帶專訪線索詞（專訪、談、揭密…）才進帳本；
+  // 「職稱＋客戶名」那條規則會把「黃仁勳不該當輝達執行長」這類新聞也標成高層專訪，不能當成企業出錢的證據
+  if (row.verdict === 'exec' && !(ctx.signals?.execCues || []).some((t) => termIn(row.title || '', t))) return [];
   const out = new Map();
   // 名單外企業沒有登記產業，用標題摘要比對到的產業主題代替
   const topic = (row.industries || [])[0] || null;
-  for (const c of row.clients || []) out.set(c, { advertiser: c, isClient: true, industry: idx.get(c) || null });
+  const matched = new Set(row.clients || []);
+  const lead = leadOrg(row.title);
+  if (lead) {
+    const client = [...matched].find((c) => lead.includes(c)) || [...idx.keys()].find((c) => lead.includes(c));
+    if (client) out.set(client, { advertiser: client, isClient: true, industry: idx.get(client) || null });
+    else out.set(canonical(lead), { advertiser: canonical(lead), isClient: false, industry: topic });
+  } else {
+    for (const c of prominentClients(row, ctx)) if (matched.has(c)) out.set(c, { advertiser: c, isClient: true, industry: idx.get(c) || null });
+  }
   if (row.author) {
     const ak = authorKind(row.author, ctx);
     // 只收作者欄明確是機構的；廣編名冊（媒體自家的整合傳播部）不是廣告主
