@@ -109,6 +109,15 @@ try {
   assert.ok(one.campaigns[0].articles.length >= 1 && one.campaigns[0].start <= one.campaigns[0].end);
   assert.match(await (await get('/api/summary')).text(), /進行中檔期 \d+ 檔/);
 
+  // 6b2. 競媒統計：期間篇數與 CSV
+  const st0 = await (await get('/api/stats')).json();
+  assert.ok(st0.total.articles >= 1 && st0.total.advertisers.some((a) => a.name === '台電'), '統計應含台電：' + JSON.stringify(st0).slice(0, 600));
+  assert.equal(Object.keys(st0.sources).length, 5);
+  const csvRes = await get('/api/stats.csv');
+  assert.match(csvRes.headers.get('content-type'), /text\/csv/);
+  assert.match(await csvRes.text(), /台電/);
+  assert.equal((await get('/api/stats?from=2026-12-10&to=2026-12-01')).status, 400);
+
   // 6c. 全庫重判：佇列分批跑完，狀態變 done
   const re = await fetch(base + '/api/reclassify', { method: 'POST', headers: { authorization: `Bearer ${TOKEN}`, 'content-type': 'application/json' }, body: '{}' });
   assert.equal((await re.json()).status, 'running');

@@ -21,6 +21,8 @@ export function clientIndex(clients) {
 export function advertisersOf(row, ctx, idx = clientIndex(ctx.clients)) {
   if (!LEDGER_VERDICTS.has(row.verdict)) return [];
   const out = new Map();
+  // 名單外企業沒有登記產業，用標題摘要比對到的產業主題代替
+  const topic = (row.industries || [])[0] || null;
   for (const c of row.clients || []) out.set(c, { advertiser: c, isClient: true, industry: idx.get(c) || null });
   if (row.author) {
     const ak = authorKind(row.author, ctx);
@@ -28,9 +30,11 @@ export function advertisersOf(row, ctx, idx = clientIndex(ctx.clients)) {
     if (ak.kind === 'org-strong' || ak.kind === 'org-weak') {
       const name = canonical(ak.part);
       const known = [...out.keys()].some((k) => name.includes(k) || k.includes(name));
-      if (name.length >= 2 && !known) out.set(name, { advertiser: name, isClient: false, industry: null });
+      if (name.length >= 2 && !known) out.set(name, { advertiser: name, isClient: false, industry: topic });
     }
   }
+  // 認不出廣告主的廣編也記一筆（advertiser 為空字串），統計各家廣編總數才不會漏；廣告主清單會略過它
+  if (!out.size) out.set('', { advertiser: '', isClient: false, industry: topic });
   return [...out.values()];
 }
 
@@ -44,6 +48,7 @@ export function summarizeAdvertisers(rows, { now = Date.now(), newDays = 30, sto
   const day = (d) => Date.parse(String(d).length === 7 ? `${d}-01` : d);
   const by = new Map();
   for (const r of rows) {
+    if (!r.advertiser) continue; // 未辨識廣告主的廣編只進統計
     let a = by.get(r.advertiser);
     if (!a) {
       a = { name: r.advertiser, isClient: false, industry: null, total: 0, bySource: {}, byMonth: {}, first: null, last: null, recentSources: new Set(), olderSources: new Set() };

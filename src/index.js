@@ -3,6 +3,7 @@ import { authenticate, authenticatePage } from './auth.js';
 import { DB } from './db.js';
 import { startScan, handleDiscover, handleFetch, reclassifyAuthor, makeRuntime, startReclassify, handleReclassify } from './pipeline.js';
 import { summarizeAdvertisers } from './core/advertisers.js';
+import { summarizeStats, parseRange, statsCsv } from './core/stats.js';
 import { campaignsByAdvertiser } from './core/campaigns.js';
 import { buildDashboard, dashRange } from './core/dashboard.js';
 import { finalize, summary, overview } from './report.js';
@@ -93,6 +94,18 @@ async function api(req, env, url) {
   }
   if (p === '/api/advertisers' && m === 'GET') {
     return json({ advertisers: summarizeAdvertisers(await db.ledgerGroups()), sources: Object.fromEntries(SOURCE_IDS.map((s) => [s, SETTINGS.sources[s].name])) });
+  }
+  if ((p === '/api/stats' || p === '/api/stats.csv') && m === 'GET') {
+    const range = parseRange(url.searchParams.get('from'), url.searchParams.get('to'));
+    if (range.error) return json({ error: range.error }, 400);
+    const names = Object.fromEntries(SOURCE_IDS.map((s) => [s, SETTINGS.sources[s].name]));
+    const stats = summarizeStats(await db.ledgerRange(range.from, range.to), SOURCE_IDS);
+    if (p === '/api/stats.csv') {
+      return new Response(statsCsv(stats, names, range), {
+        headers: { 'content-type': 'text/csv; charset=utf-8', 'content-disposition': `attachment; filename="media-watch-${range.from}_${range.to}.csv"`, 'cache-control': 'no-store', ...SEC },
+      });
+    }
+    return json({ range, names, ...stats });
   }
   // 檔期推估：不帶 name 時回近 days 天（預設 365）各家檔期摘要；帶 name 時回該家全部檔期與文章
   if (p === '/api/campaigns' && m === 'GET') {

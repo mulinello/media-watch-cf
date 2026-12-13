@@ -130,6 +130,17 @@ export class DB {
       .all();
     return results;
   }
+  /** 統計用：期間內的帳本列（day 取文章日期，沒有就用月份第一天） */
+  async ledgerRange(from, to) {
+    const { results } = await this.d1
+      .prepare(
+        `SELECT article_id, advertiser, is_client, industry, source, verdict, substr(COALESCE(date, month || '-01'), 1, 10) AS day
+         FROM ledger WHERE substr(COALESCE(date, month || '-01'), 1, 10) BETWEEN ? AND ? LIMIT 50000`
+      )
+      .bind(from, to)
+      .all();
+    return results;
+  }
   /** 檔期推估用：某日之後（或某家廣告主全部）的帳本列，未辨識廣告主的列不取 */
   async ledgerForCampaigns({ since = null, advertiser = null, limit = 8000 } = {}) {
     const where = ["advertiser <> ''"];
@@ -169,7 +180,7 @@ export class DB {
   }
   async ledgerArticles(advertiser, limit = 100) {
     const { results } = await this.d1
-      .prepare('SELECT source, verdict, date, month, title, url FROM ledger WHERE advertiser = ? ORDER BY COALESCE(date, month) DESC LIMIT ?')
+      .prepare('SELECT source, verdict, date, month, title, url FROM ledger WHERE advertiser = ? AND advertiser <> \'\' ORDER BY COALESCE(date, month) DESC LIMIT ?')
       .bind(advertiser, limit)
       .all();
     return results;
