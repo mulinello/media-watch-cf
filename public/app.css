@@ -27,7 +27,7 @@ svg.i { width: 16px; height: 16px; flex: none; }
 .brand .day { font-weight: 400; color: var(--c-line-strong); margin-left: var(--sp-2); font-size: var(--text-label); }
 .nav { display: flex; gap: 2px; margin-left: var(--sp-4); }
 .nav button {
-  all: unset; cursor: pointer; padding: var(--sp-2) var(--sp-3);
+  all: unset; cursor: pointer; padding: var(--sp-2) var(--sp-3); white-space: nowrap;
   font-size: var(--text-body); color: var(--c-line); border-bottom: 2px solid transparent;
 }
 .nav button[aria-current="page"] { color: var(--c-on-ink); border-bottom-color: var(--c-bright); }
@@ -64,6 +64,8 @@ h3 { font-size: var(--text-lead); color: var(--c-ink); margin: var(--sp-5) 0 var
 .btn:hover { border-color: var(--c-ink); }
 .btn.primary { background: var(--c-ink); border-color: var(--c-ink); color: var(--c-on-ink); }
 .btn[disabled] { opacity: .5; cursor: not-allowed; }
+a.btn { text-decoration: none; }
+.table tr.total td { border-top: 2px solid var(--c-ink); font-weight: 600; }
 .icon-btn { all: unset; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; color: var(--c-line-strong); }
 .icon-btn .on { display: none; }
 .icon-btn[aria-pressed="true"] { color: var(--c-accent); }
@@ -130,11 +132,20 @@ h3 { font-size: var(--text-lead); color: var(--c-ink); margin: var(--sp-5) 0 var
 .inline-msg.error { color: var(--c-danger); }
 .inline-msg.ok { color: var(--c-accent); }
 
+/* 窄桌機：導覽八項加大字級時放不下，先收起日期、縮導覽間距 */
+@media (max-width: 1439px) {
+  .brand .day { display: none; }
+  .nav button { padding: var(--sp-2); }
+}
+
 /* 平板：壓縮版桌機，欄位關係不變 */
 @media (max-width: 1179px) {
   main { padding: var(--sp-4); }
-  .nav { margin-left: var(--sp-2); }
-  .nav button { padding: var(--sp-2); }
+  .topbar { padding: 0 var(--sp-3); gap: var(--sp-2); }
+  .brand { font-size: var(--text-body); }
+  .nav { margin-left: 0; gap: 0; }
+  .nav button { padding: var(--sp-2) var(--sp-1); }
+  .scale button { width: 28px; }
   .user { display: none; }
   .todo li { grid-template-columns: 96px 1fr auto; }
 }
@@ -156,7 +167,7 @@ h3 { font-size: var(--text-lead); color: var(--c-ink); margin: var(--sp-5) 0 var
   .table thead { display: none; }
   .table tr { border-bottom: 1px solid var(--c-line); padding: var(--sp-2) 0; }
   .table td { border: 0; padding: 2px var(--sp-3); }
-  .table td[data-label]::before { content: attr(data-label); display: inline-block; min-width: 64px; font-size: var(--text-label); color: var(--c-muted); }
+  .table td[data-label]::before { content: attr(data-label); display: inline-block; min-width: 64px; margin-right: var(--sp-2); font-size: var(--text-label); color: var(--c-muted); }
   .table td.actions { text-align: left; }
   .table td input { width: 100%; }
 }
