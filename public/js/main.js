@@ -11,7 +11,7 @@ import advertisers from './views/advertisers.js';
 import stats from './views/stats.js';
 
 const VIEWS = { today, hits, advertisers, stats, authors, clients, saved, runs };
-const TITLES = { today: '今日', hits: '監控', advertisers: '廣告主', stats: '統計', authors: '作者名冊', clients: '客戶名單', saved: '已收藏', runs: '執行紀錄' };
+const TITLES = { today: '總覽', hits: '監控', advertisers: '廣告主', stats: '統計', authors: '作者名冊', clients: '客戶名單', saved: '已收藏', runs: '執行紀錄' };
 export const store = { counts: {} };
 
 function current() {

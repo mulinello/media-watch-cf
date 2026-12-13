@@ -24,6 +24,9 @@
   --c-danger: #B42318;
   --c-danger-tint: #FCE9E7;
 
+  /* 圖表：格線。熱度方格用 --c-accent 與 --c-surface 混色出 5 階 */
+  --c-chart-grid: #ECEDE9;
+
   --font: "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", system-ui, sans-serif;
   --font-num: "Noto Sans TC", system-ui, sans-serif;
 

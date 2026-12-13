@@ -5,6 +5,7 @@ import { startScan, handleDiscover, handleFetch, reclassifyAuthor, makeRuntime, 
 import { summarizeAdvertisers } from './core/advertisers.js';
 import { summarizeStats, parseRange, statsCsv } from './core/stats.js';
 import { campaignsByAdvertiser } from './core/campaigns.js';
+import { buildDashboard, dashRange, timelineCampaigns } from './core/dashboard.js';
 import { finalize, summary, overview } from './report.js';
 import SETTINGS from '../config/settings.json' with { type: 'json' };
 import { validateClients, clean } from './validate.js';
@@ -117,6 +118,19 @@ async function api(req, env, url) {
     const since = new Date(Date.now() + 8 * 3600e3 - days * 86400e3).toISOString().slice(0, 10);
     const list = campaignsByAdvertiser(await db.ledgerForCampaigns({ since }));
     return json({ since, advertisers: list.map((a) => ({ ...a, campaigns: a.campaigns.map(({ articles: _a, ...c }) => c) })) });
+  }
+  // 總覽儀表板：近 days 天（7／30／90）的廣編量、趨勢、各家、廣告主與產業
+  if (p === '/api/dashboard' && m === 'GET') {
+    const days = [7, 30, 90].includes(Number(url.searchParams.get('days'))) ? Number(url.searchParams.get('days')) : 30;
+    const range = dashRange(days);
+    // 檔期往前多抓 21 天，期間開頭的檔期才不會被切掉起點
+    const campSince = new Date(Date.parse(`${range.from}T00:00:00Z`) - 21 * 86400e3).toISOString().slice(0, 10);
+    const [rows, spans, coverageStart, campRows] = await Promise.all([db.ledgerSince(range.prevFrom), db.advertiserSpans(), db.coverageStart(), db.ledgerForCampaigns({ since: campSince })]);
+    return json({
+      ...buildDashboard({ rows, advertisersAll: spans, range, sourceIds: SOURCE_IDS, coverageStart }),
+      campaigns: timelineCampaigns(campaignsByAdvertiser(campRows), range),
+      names: Object.fromEntries(SOURCE_IDS.map((s) => [s, SETTINGS.sources[s].name])),
+    });
   }
   if (p === '/api/advertiser' && m === 'GET') {
     const name = clean(url.searchParams.get('name'), 80);
