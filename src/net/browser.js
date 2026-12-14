@@ -16,6 +16,19 @@ async function charge(rt, seconds) {
   await rt.db.setState(k, { seconds: cur + seconds });
 }
 
+// 免費方案每 20 秒只能開一個新瀏覽器。佇列延遲不保證錯開，所以開之前查上次開的時間，不到 21 秒就等。
+// 等待是 I/O，不算 CPU 時間；最多等 25 秒，超過就照開並交給 429 重試處理。
+const GAP_MS = 21000;
+export async function launchGate(rt, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), now = () => Date.now()) {
+  const last = (await rt.db.getState('browser:lastLaunch'))?.at || 0;
+  const wait = Math.min(25000, last + GAP_MS - now());
+  if (wait > 0) {
+    rt.stats.launchWaitMs = (rt.stats.launchWaitMs || 0) + wait;
+    await sleep(wait);
+  }
+  await rt.db.setState('browser:lastLaunch', { at: now() });
+}
+
 /** 開一個瀏覽器，依序處理多個網址，回傳每頁的 { url, html, links } */
 export async function renderPages(rt, urls, { linkPattern, waitMs = 1500 } = {}) {
   if (!(await browserAvailable(rt))) throw new Error('Browser Run 未設定或今日額度已用完');
@@ -25,6 +38,7 @@ export async function renderPages(rt, urls, { linkPattern, waitMs = 1500 } = {})
   const t0 = Date.now();
   let browser;
   try {
+    await launchGate(rt);
     browser = await puppeteer.launch(rt.env.BROWSER);
   } catch (e) {
     // 免費方案每 20 秒只能開一個新瀏覽器、每天 10 分鐘。這是我們自己的額度，不是對方網站擋人。

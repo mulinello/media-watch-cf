@@ -193,9 +193,11 @@ async function fetchAllChunk(env, rt, src, { source, day, items, attempt }) {
   try {
     results = await src.fetchAll(rt, items);
   } catch (e) {
-    if (e.rateLimited && attempt < 3) {
-      rt.warn(`Browser Run 開新瀏覽器太頻繁，${30 * (attempt + 1)} 秒後重試這一塊`);
-      await env.QUEUE.send({ type: 'fetch', source, day, items, attempt: attempt + 1 }, { delaySeconds: 30 * (attempt + 1) });
+    if (e.rateLimited && attempt < 5) {
+      // 加上隨機秒數，避免多塊同時重試又撞在一起
+      const delay = 30 * (attempt + 1) + Math.floor(Math.random() * 30);
+      rt.warn(`Browser Run 開新瀏覽器太頻繁，${delay} 秒後重試這一塊`);
+      await env.QUEUE.send({ type: 'fetch', source, day, items, attempt: attempt + 1 }, { delaySeconds: delay });
     } else {
       rt.warn(e.quota ? 'Browser Run 今日額度已用完，明天再補' : `抓取失敗：${e.message}`);
       rt.stats.errors = (rt.stats.errors || 0) + 1;
