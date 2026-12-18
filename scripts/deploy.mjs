@@ -7,6 +7,14 @@ const DB_NAME = 'media-watch';
 const QUEUE = 'media-watch-jobs';
 const wr = (args, opts = {}) => execFileSync('npx', ['wrangler', ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'], ...opts });
 
+// 正式部署不得帶本機開發開關（DEV、DEV_ROLE、DEV_AUTH_EMAIL 會開啟免登入的測試身分）
+const raw = fs.readFileSync('wrangler.jsonc', 'utf8');
+const bad = ['DEV', 'DEV_ROLE', 'DEV_AUTH_EMAIL', 'DEV_FETCH_ORIGIN'].filter((k) => new RegExp(`^\\s*"${k}"\\s*:`, 'm').test(raw));
+if (bad.length) {
+  console.error(`wrangler.jsonc 的 vars 不可含 ${bad.join('、')}，停止部署`);
+  process.exit(1);
+}
+
 const dbs = JSON.parse(wr(['d1', 'list', '--json']));
 let db = dbs.find((d) => d.name === DB_NAME);
 if (!db) {

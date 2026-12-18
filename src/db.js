@@ -360,6 +360,12 @@ export class DB {
       .prepare('INSERT INTO audit (at, user_email, action, target, detail) VALUES (?,?,?,?,?)')
       .bind(now(), user, action, target == null ? null : String(target).slice(0, 200), detail == null ? null : JSON.stringify(detail).slice(0, 2000));
   }
+  /** 同一個 batch 裡，前一句有改到資料才寫紀錄（changes() 看的是上一句） */
+  auditIfChangedStmt(user, action, target, detail) {
+    return this.d1
+      .prepare('INSERT INTO audit (at, user_email, action, target, detail) SELECT ?,?,?,?,? WHERE changes() > 0')
+      .bind(now(), user, action, target == null ? null : String(target).slice(0, 200), detail == null ? null : JSON.stringify(detail).slice(0, 2000));
+  }
   async audit(user, action, target, detail) {
     await this.auditStmt(user, action, target, detail).run();
   }
@@ -410,16 +416,17 @@ export class DB {
    * 部分更新：patch 裡沒有的欄位（undefined）保留原值；null 或空字串表示清空。
    * create＝true 時只新增，同名已存在回 'exists'。
    */
-  async setClientMeta(name, patch, by, { create = false, also = [] } = {}) {
+  async setClientMeta(name, patch, by, { create = false, audit = null, also = [] } = {}) {
     const has = (k) => patch[k] !== undefined;
     if (create) {
-      const r = await this.d1
-        .prepare('INSERT OR IGNORE INTO client_meta (name, industry, tier, memo, updated_at, updated_by) VALUES (?,?,?,?,?,?)')
-        .bind(name, patch.industry ?? null, patch.tier || 'review', patch.memo ?? null, now(), by)
-        .run();
-      if (!r.meta?.changes) return 'exists';
-      if (also.length) await this.d1.batch(also);
-      return 'created';
+      // audit：auditIfChangedStmt，同一交易，有新增才留紀錄
+      const [r] = await this.d1.batch([
+        this.d1
+          .prepare('INSERT OR IGNORE INTO client_meta (name, industry, tier, memo, updated_at, updated_by) VALUES (?,?,?,?,?,?)')
+          .bind(name, patch.industry ?? null, patch.tier || 'review', patch.memo ?? null, now(), by),
+        ...(audit ? [audit] : []),
+      ]);
+      return r.meta?.changes ? 'created' : 'exists';
     }
     const put = this.d1
       .prepare(
@@ -431,7 +438,7 @@ export class DB {
            updated_at = excluded.updated_at, updated_by = excluded.updated_by`
       )
       .bind(name, patch.industry ?? null, patch.tier ?? null, patch.memo ?? null, now(), by, has('industry') ? 1 : 0, has('tier') ? 1 : 0, has('memo') ? 1 : 0);
-    await this.d1.batch([put, ...also]);
+    await this.d1.batch([put, ...(audit ? [audit] : []), ...also]);
     return 'updated';
   }
   async isAssigned(client, email) {
@@ -447,11 +454,12 @@ export class DB {
   /**
    * scope：操作者管得到的人（null＝全部）。設主責時只有在「現任主責都在 scope 內」才會寫入，
    * 檢查與寫入在同一個交易裡，兩位副總經理同時指派也不會互蓋。回傳 true＝已寫入。
-   * also：一起寫入的語句（操作紀錄），只在寫入成功時才會留下。
+   * audit：auditIfChangedStmt，同一個交易，只在寫入成功時才會留下。
    */
-  async setAssign(client, email, role, by, { scope = null, also = [] } = {}) {
+  async setAssign(client, email, role, by, { scope = null, audit = null } = {}) {
+    const au = audit ? [audit] : [];
     if (!role) {
-      const [r] = await this.d1.batch([this.d1.prepare('DELETE FROM client_assign WHERE client = ? AND user_email = ?').bind(client, email), ...also]);
+      const [r] = await this.d1.batch([this.d1.prepare('DELETE FROM client_assign WHERE client = ? AND user_email = ?').bind(client, email), ...au]);
       return !!r.meta?.changes;
     }
     const sc = scope ? JSON.stringify(scope) : null;
@@ -464,6 +472,8 @@ export class DB {
            ON CONFLICT(client, user_email) DO UPDATE SET role = excluded.role, assigned_by = excluded.assigned_by, assigned_at = excluded.assigned_at`
         )
         .bind(client, email, by, role, sc, now()),
+      // 紀錄緊接在寫入之後，被擋下（沒改到資料）就不記
+      ...au,
     ];
     if (role === 'lead')
       stmts.push(
@@ -476,9 +486,7 @@ export class DB {
           .bind(client, email, sc)
       );
     const res = await this.d1.batch(stmts);
-    if (!res[0].meta?.changes) return false;
-    if (also.length) await this.d1.batch(also);
-    return true;
+    return !!res[0].meta?.changes;
   }
   /** 客戶×業務總表的附帶數字：每家客戶的提案數、近 90 天競媒廣編數；每位業務近 30 天看客戶次數 */
   async assignStats() {
@@ -499,7 +507,7 @@ export class DB {
            OR a.id IN (SELECT article_id FROM ledger WHERE advertiser IN (SELECT value FROM json_each(?)))
          ORDER BY COALESCE(a.date, a.first_seen) DESC LIMIT ?`
       )
-      .bind(name, JSON.stringify([name, ...aliases.slice(0, 50)]), limit)
+      .bind(name, JSON.stringify([name, ...aliases]), limit)
       .all();
     return results.map((r) => this.rowToItem(r));
   }
@@ -538,12 +546,16 @@ export class DB {
       .run();
   }
   /** 只改狀態（拖放用）。version＝讀到的 updated_at，不一致表示別人改過，回 false */
-  async setProposalStatus(id, status, version, by) {
-    const r = await this.d1
-      .prepare('UPDATE proposals SET status = ?, updated_at = ?, updated_by = ? WHERE id = ? AND updated_at = ?')
-      .bind(status, now(), by, id, version)
-      .run();
+  async setProposalStatus(id, status, version, by, audit = null) {
+    const [r] = await this.d1.batch([
+      this.d1.prepare('UPDATE proposals SET status = ?, updated_at = ?, updated_by = ? WHERE id = ? AND updated_at = ?').bind(status, now(), by, id, version),
+      ...(audit ? [audit] : []),
+    ]);
     return !!r.meta?.changes;
+  }
+  async assigneesOf(client) {
+    const { results } = await this.d1.prepare('SELECT user_email, role FROM client_assign WHERE client = ?').bind(client).all();
+    return results;
   }
   async deleteProposal(id) {
     await this.d1.prepare('DELETE FROM proposals WHERE id = ?').bind(id).run();

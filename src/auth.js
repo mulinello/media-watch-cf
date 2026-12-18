@@ -100,7 +100,11 @@ export async function resolveUser(email, env, { fresh = false } = {}) {
       }
       // 改版前的共用收藏交給系統擁有者（ADMIN_EMAILS 第一位）。冪等，每個 isolate 只跑一次
       if (!legacyClaimed && e === String(env.ADMIN_EMAILS).split(',')[0].trim().toLowerCase()) {
-        await env.DB.prepare("UPDATE OR IGNORE user_saved SET user_email = ? WHERE user_email = '*legacy*'").bind(e).run();
+        // 已收藏過同一篇的會被 IGNORE 留下，接著刪掉殘留
+        await env.DB.batch([
+          env.DB.prepare("UPDATE OR IGNORE user_saved SET user_email = ? WHERE user_email = '*legacy*'").bind(e),
+          env.DB.prepare("DELETE FROM user_saved WHERE user_email = '*legacy*'"),
+        ]);
         legacyClaimed = true;
       }
     } else if (!row && env.ALLOWED_EMAILS && emailAllowed(e, env.ALLOWED_EMAILS)) {
@@ -153,7 +157,7 @@ function devUser(req, env, opt) {
   if (!env.DEV_AUTH_EMAIL) return null;
   // DEV_ROLE=db：照資料庫裡的帳號角色登入（測試主管、業務權限用）
   if (env.DEV_ROLE === 'db') return withRole(env.DEV_AUTH_EMAIL, 'dev', env, opt);
-  return { user: env.DEV_AUTH_EMAIL, name: '本機開發', role: env.DEV_ROLE || 'admin', via: 'dev' };
+  return { user: env.DEV_AUTH_EMAIL, name: '本機開發', role: ROLES.includes(env.DEV_ROLE) ? env.DEV_ROLE : 'sales', via: 'dev' };
 }
 
 /** 回傳 { user } 或 { status, error }。opt.fresh：不用帳號快取 */
