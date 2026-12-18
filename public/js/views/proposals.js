@@ -40,19 +40,32 @@ export default async function proposals({ go }) {
     );
 
   // 看板：拖卡片到另一欄就改進度；手指長按卡片再拖，鍵盤用左右鍵
+  // 只改進度：帶上次讀到的 updated_at，別人剛改過時伺服器回 409，不會蓋掉他的修改。儲存中鎖住卡片，避免連續拖放
+  const saving = new Set();
   async function move(p, status, card) {
+    if (saving.has(p.id)) return;
     const from = card.getBoundingClientRect();
     const old = p.status;
+    saving.add(p.id);
     p.status = status;
     draw();
     settle(box.querySelector(`[data-pid="${p.id}"]`), from);
     try {
-      await api('/api/proposals', { id: p.id, title: p.title, client: p.client || '', industry: p.industry || '', angle: p.angle || '', next_step: p.next_step || '', status, due: p.due || null, sources: p.sources || [] });
-      toast(`「${p.title}」移到${STATUS[status]}`);
+      const r = await api('/api/proposals/status', { id: p.id, status, updated_at: p.updated_at });
+      if (r?.proposal) Object.assign(p, r.proposal);
+      toast(`「${p.title}」移到${STATUS[p.status] || p.status}`);
     } catch (e) {
       p.status = old;
-      draw();
+      if (e.status === 409) {
+        toast('這筆提案剛被別人更新，已重新載入最新內容');
+        saving.delete(p.id);
+        refresh();
+        return;
+      }
       toast(`沒有存到：${e.message}`);
+    } finally {
+      saving.delete(p.id);
+      draw();
     }
   }
   function board(rows) {
@@ -68,15 +81,15 @@ export default async function proposals({ go }) {
           ...items.map((p) => {
             const c = el(
               'article',
-              { class: 'pcard', 'data-pid': String(p.id), 'aria-label': `${p.title}，${STATUS[p.status]}；左右鍵改進度` },
+              { class: `pcard${saving.has(p.id) ? ' saving' : ''}`, 'data-pid': String(p.id), 'aria-busy': saving.has(p.id) ? 'true' : null, 'aria-label': `${p.title}，${STATUS[p.status]}；左右鍵改進度` },
               el('strong', {}, p.title),
               p.client ? el('a', { href: `#clients/${encodeURIComponent(p.client)}` }, p.client) : null,
               p.next_step ? el('span', { class: 'label' }, `下一步：${p.next_step}`) : null,
               el('span', { class: 'pc-foot' }, p.due ? el('span', { class: `num${OPEN_STATUS.includes(p.status) && Date.parse(p.due) < Date.now() - 86400e3 ? ' late' : ''}` }, p.due.slice(5).replace('-', '/')) : el('span'), el('span', { class: 'label' }, who(p.owner)))
             );
-            c.addEventListener('click', () => !c.dataset.justDragged && openProposal(p, refresh));
-            c.addEventListener('keydown', (e) => e.key === 'Enter' && openProposal(p, refresh));
-            draggable(c, { onDrop: (z) => move(p, z, c), current: () => p.status, order: BOARD });
+            c.addEventListener('click', (e) => !c.dataset.justDragged && !c.classList.contains('saving') && !e.target.closest('a, button, input, select, textarea') && openProposal(p, refresh));
+            c.addEventListener('keydown', (e) => e.key === 'Enter' && e.target === c && !c.classList.contains('saving') && openProposal(p, refresh));
+            if (!saving.has(p.id)) draggable(c, { onDrop: (z) => move(p, z, c), current: () => p.status, order: BOARD });
             return c;
           }),
           items.length ? null : el('p', { class: 'col-empty label' }, '拖到這裡')

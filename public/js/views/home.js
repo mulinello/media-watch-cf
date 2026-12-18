@@ -76,7 +76,7 @@ function clientNews(r, mine, go) {
         )
       )
     : el('p', { class: 'label' }, '近 7 天沒有相關的產業新聞。');
-  return el('section', { class: 'card' }, el('div', { class: 'card-h' }, el('h3', {}, mine ? '我負責客戶的產業新聞' : '客戶產業新聞'), el('span', { class: 'label' }, '近 7 天'), el('button', { type: 'button', class: 'btn', onclick: () => go('market/industry') }, '產業雷達')), body);
+  return el('section', { class: 'card' }, el('div', { class: 'card-h' }, el('h3', {}, mine ? '我負責客戶的產業新聞' : '客戶產業新聞'), el('span', { class: 'label' }, '近 7 天，最多涵蓋 50 家客戶'), el('button', { type: 'button', class: 'btn', onclick: () => go('market/industry') }, '產業雷達')), body);
 }
 
 export default async function home(ctx) {

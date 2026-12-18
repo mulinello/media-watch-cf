@@ -582,3 +582,4 @@ tr.draggable { cursor: grab; }
 .drag-chip { max-width: 320px; padding: var(--sp-2) var(--sp-3); background: var(--c-surface); border: 1px solid var(--c-accent); border-radius: var(--r-2); color: var(--c-ink); font-size: var(--text-label); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 [hidden] { display: none !important; }
 .board-hint { margin: 0 0 var(--sp-2); }
+.pcard.saving { opacity: .6; cursor: progress; }

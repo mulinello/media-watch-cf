@@ -118,10 +118,13 @@ function building(title) {
   return empty(`${title}建置中`, '這一頁的功能正在開發，上線後會自動出現在這裡。');
 }
 
+// 還在其他 PR、可能尚未合併的頁面：載不到才顯示建置中；其他頁面載入失敗一律當錯誤顯示，避免掩蓋真正故障
+const PENDING = new Set(['./views/search.js', './views/assign.js', './views/usage.js', './views/team.js']);
 async function load(mod) {
   try {
     return (await import(mod)).default;
   } catch (e) {
+    if (!PENDING.has(mod)) throw e;
     console.warn(`頁面模組 ${mod} 尚未上線`, e);
     return null;
   }

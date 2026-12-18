@@ -114,7 +114,11 @@ async function loadDetail(name, box, users, refresh) {
   try {
     c = await api(`/api/client?name=${encodeURIComponent(name)}`);
   } catch (e) {
-    box.replaceChildren(el('div', { class: 'notice error', role: 'alert' }, `載入失敗：${e.message}`));
+    box.replaceChildren(
+      e.status === 403
+        ? empty('沒有權限查看這家客戶', '這家客戶沒有指派給你。需要的話請主管在「管理／客戶 × 業務」指派。')
+        : el('div', { class: 'notice error', role: 'alert' }, `載入失敗：${e.message}`)
+    );
     return;
   }
   const tierSel = can('sales') ? select(c.meta?.tier || 'review', Object.entries(TIER), { 'aria-label': '分級' }) : null;
