@@ -1,6 +1,7 @@
 // 監控：近 30 天收錄結果，可篩選、收藏
 import { el, td, table, tag, safeUrl, fmtDate, icon, empty, LABEL } from '../dom.js';
 import { api } from '../api.js';
+import { draggable } from '../drag.js';
 
 const PAGE = 200;
 
@@ -58,10 +59,10 @@ export default async function hits() {
       holder.replaceChildren(empty('沒有符合條件的文章', data.hits.length ? '放寬篩選條件，或清除搜尋字。' : '還沒有掃描結果。到「今日」按立即掃描，或等每日 09:00 自動執行。'));
       return;
     }
-    const trs = rows.slice(0, shown).map((h) =>
-      el(
+    const trs = rows.slice(0, shown).map((h) => {
+      const tr = el(
         'tr',
-        {},
+        { title: '拖到下方「加入提案」可直接建立提案' },
         td('判定', tag(h.verdict), 'nowrap'),
         td('標題', [el('a', { href: safeUrl(h.url), target: '_blank', rel: 'noopener noreferrer' }, h.title), el('span', { class: 'why' }, (h.reasons || []).join('；'))], 'title'),
         td('媒體', sources[h.source] || h.source, 'nowrap'),
@@ -69,8 +70,11 @@ export default async function hits() {
         td('日期', el('span', { class: 'num' }, fmtDate(h.date)), 'nowrap'),
         td('產業／客戶', [...(h.industries || []), ...(h.clients || [])].join('、') || '—'),
         td(null, star(h), 'actions')
-      )
-    );
+      );
+      // 拖這篇文章到「加入提案」：手指長按再拖
+      draggable(tr, { label: h.title, payload: () => ({ title: h.title, client: h.clients?.[0] || '', industry: h.industries?.[0] || '', angle: `${sources[h.source] || h.source} ${fmtDate(h.date)} 刊出${LABEL[h.verdict] || ''}`, sources: [{ title: h.title, url: h.url }] }) });
+      return tr;
+    });
     const more = rows.length > shown ? el('button', { type: 'button', class: 'btn more', onclick: () => ((shown += PAGE), draw()) }, `再顯示 ${Math.min(PAGE, rows.length - shown)} 篇`) : null;
     holder.replaceChildren(...[table(['判定', '標題', '媒體', '作者', '日期', '產業／客戶', '收藏'], trs, full ? '' : 'compact'), more].filter(Boolean));
   };
