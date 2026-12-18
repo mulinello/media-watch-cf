@@ -8,6 +8,7 @@ import { twTime } from './usage-labels.js';
 import { fold } from './fold.js';
 import { kpi, kpis, card } from './viz.js';
 import { barList, legend } from '../charts.js';
+import { dragTray, flash } from './dnd.js';
 
 const TIER = { key: '重點客戶', prospect: '潛在客戶', review: '待評估' };
 const ROLE = { lead: '主責', support: '協同' };
@@ -95,8 +96,12 @@ async function draw(root) {
   }
 
   function row(c) {
-    const tr = el('tr');
-    const refresh = () => tr.replaceWith(row(c));
+    const tr = el('tr', { 'data-client': c.name });
+    const refresh = () => {
+      const next = row(c);
+      tr.replaceWith(next);
+      flash(next);
+    };
     const lead = c.assignees.find((a) => a.role === 'lead');
     tr.append(
       td(
@@ -187,6 +192,31 @@ async function draw(root) {
   }
   drawSummary();
 
+  // ---- 拖放指派：把業務卡片拖到客戶列（或點卡片再點客戶列） ----
+  const tray = users.length
+    ? dragTray(
+        users.map((u) => ({ key: u.email, label: short(u), sub: u.dept })),
+        {
+          hint: '把業務拖到客戶列即可指派；手機可先點業務、再點客戶',
+          targetOf: (n) => n?.closest?.('tr[data-client]') || null,
+          onDrop: async (email, tr) => {
+            const c = d.clients.find((x) => x.name === tr.dataset.client);
+            const u = users.find((x) => x.email === email);
+            if (!c || !u) return;
+            if (roleOf(c, email)) return msg.replaceChildren(el('div', { class: 'notice' }, `${short(u)} 已經在跟 ${c.name}，要改角色請點格子。`));
+            // 還沒有主責就當主責，已有主責就當協同
+            const role = c.assignees.some((a) => a.role === 'lead') ? 'support' : 'lead';
+            if (await setRole(c, u, role)) {
+              const next = row(c);
+              tr.replaceWith(next);
+              flash(next);
+              msg.replaceChildren(el('div', { class: 'notice ok' }, `已指派 ${short(u)} 為 ${c.name} 的${ROLE[role]}`));
+            }
+          },
+        }
+      )
+    : null;
+
   const scopeText = d.scope === 'all' ? '全部業務' : `${d.dept || '本部門'}業務`;
   const matrix = users.length
     ? el(
@@ -201,9 +231,11 @@ async function draw(root) {
     summary,
     msg,
     el('div', { class: 'filters' }, q, tierSeg, fold('更多篩選', el('div', { class: 'filters' }, ind, dept, un)), el('span', { class: 'spacer' }), countLine),
+    tray,
     matrix,
-    el('p', { class: 'label' }, `${scopeText} · 點格子切換主責、協同、未指派；滑鼠停在格子上看近 30 天開啟次數`),
-    loadBox
+    el('p', { class: 'label' }, `${scopeText} · 拖放新增指派；點格子切換主責、協同、未指派；滑鼠停在格子上看近 30 天開啟次數`),
+    loadBox,
+    tray ? el('div', { class: 'dnd-spacer' }) : null
   ));
 }
 
