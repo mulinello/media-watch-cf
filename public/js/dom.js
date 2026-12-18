@@ -26,6 +26,8 @@ const PATHS = {
   plus: 'M8 3v10M3 8h10',
   trash: 'M3 4h10M6 4V2.5h4V4M4.5 4l.7 9.5h5.6l.7-9.5',
   refresh: 'M13 8a5 5 0 1 1-1.5-3.6M13 2.5V5h-2.5',
+  search: 'M7 12A5 5 0 1 0 7 2a5 5 0 0 0 0 10zM10.6 10.6L14 14',
+  edit: 'M10.5 2.5l3 3L6 13H3v-3z',
 };
 /** filled：實心（收藏的「已收藏」圖層） */
 export function icon(name, { filled = false, cls = '' } = {}) {

@@ -29,7 +29,7 @@ HTTP /api/* ─► auth.js（Cloudflare Access 或 ADMIN_TOKEN）─► index.js
 | `src/db.js` | D1 存取，全部參數綁定。`ledger` 表永久保存（不隨文章 45 天刪除） |
 | `src/report.js` | 收尾、日報、`healthIssues()` 健康檢查（清單 0 篇、批次未完成、失敗率、連續無收錄） |
 | `src/auth.js`、`src/validate.js` | 存取控制與輸入驗證 |
-| `public/` | 儀表板（純 JS 模組，無框架）。色彩字級只寫在 `tokens.css`；各分頁在 `public/js/views/`。設計檔在 Figma，節點對照與改稿規則見 `docs/設計檔對照.md` |
+| `public/` | 儀表板（純 JS 模組，無框架）。導覽六區與子頁在 `public/js/main.js` 的 `SECTIONS`，頁面模組動態載入，模組或端點未上線時顯示建置中。色彩字級只寫在 `tokens.css`；各分頁在 `public/js/views/`。設計檔在 Figma，節點對照與改稿規則見 `docs/設計檔對照.md` |
 
 ## 必守規則
 
