@@ -207,7 +207,8 @@ async function searchApi(req, env, url, a) {
       all.push(...r.items);
       if (r.items.length < f.size) break;
     }
-    const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+    // 外來標題可能以 = + - @ 開頭，Excel 會當成公式執行：前面補單引號
+    const esc = (v) => `"${String(v ?? '').replace(/^[=+\-@\t\r]/, "'$&").replace(/"/g, '""')}"`;
     const head = ['媒體', '判定', '日期', '標題', '作者', '廣告主', '產業', '提及客戶', '判定依據', '人工更正', '網址'];
     const body = all.map((r) =>
       [names[r.source], VERDICT_LABEL[r.verdict], r.date?.slice(0, 10), r.title, r.author, r.advertisers.map((x) => x.name).join('、'), r.industries.join('、'), r.clients.join('、'), r.reasons.join('；'), r.override ? r.override.by : '', r.url]

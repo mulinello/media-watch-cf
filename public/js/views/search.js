@@ -4,6 +4,7 @@
 import { el, td, table, tag, safeUrl, fmtDate, icon, empty, LABEL } from '../dom.js';
 import { api } from '../api.js';
 import { barList } from '../charts.js';
+import { enableDrag, toast } from './search-drag.js';
 
 const DEFAULT_VERDICTS = ['sponsored', 'exec', 'suspect'];
 const RANGES = [
@@ -160,6 +161,8 @@ export default async function search(ctx = {}) {
   const results = el('div', { 'aria-live': 'polite' });
   let timer = null;
   let seq = 0;
+  const rowItem = new WeakMap();
+  const dragHint = el('span', { class: 'label search-drag-hint', hidden: true }, '拖曳文章到底部可收藏或改判定，手機請長按');
 
   const toggle = (arr, v) => (arr.includes(v) ? arr.splice(arr.indexOf(v), 1) : arr.push(v));
   const segBtn = (label, on, onClick) => el('button', { type: 'button', 'aria-pressed': String(on), onclick: onClick }, label);
@@ -226,10 +229,12 @@ export default async function search(ctx = {}) {
     csv.hidden = !r.total;
     const notice = r.indexing ? el('p', { class: 'notice' }, `全文索引建立中（${r.indexing.done}／${r.indexing.total} 篇），完成前關鍵字只找得到新收錄的文章。`) : null;
     if (!r.items.length) {
+      dragHint.hidden = true;
       results.replaceChildren(...[notice, empty('沒有符合條件的文章', '放寬判定或期間、減少關鍵字，或改用企業的其他稱呼（例：國泰世華、國泰金）。')].filter(Boolean));
       return;
     }
-    const rows = r.items.flatMap((h) => row(h, r.terms));
+    const rows = r.items.flatMap((h, i) => row(h, r.terms, i));
+    dragHint.hidden = false;
     const pager =
       pages > 1
         ? el(
@@ -240,7 +245,7 @@ export default async function search(ctx = {}) {
             el('button', { type: 'button', class: 'btn', disabled: s.page >= pages ? true : null, onclick: () => (s.page++, run(), title.scrollIntoView()) }, '下一頁')
           )
         : null;
-    results.replaceChildren(...[notice, overview(r), table(['判定', '文章', ''], rows, 'search-table'), pager].filter(Boolean));
+    results.replaceChildren(...[notice, overview(r), table(['判定', '文章', ''], rows, 'search-table search-anim'), pager].filter(Boolean));
   }
 
   // 結果概覽：有關鍵字或指定企業時才有分面資料。判定比例、各媒體篇數、月份分布三張小圖
@@ -263,7 +268,7 @@ export default async function search(ctx = {}) {
     const cols = el(
       'div',
       { class: 'search-cols', role: 'img', 'aria-label': months.map((m) => `${m.month} ${m.n} 篇`).join('，') },
-      ...months.map((m) => el('span', { title: `${m.month}：${m.n} 篇` }, el('i', { style: `height:${Math.max(4, (m.n / top) * 100)}%` })))
+      ...months.map((m, i) => el('span', { title: `${m.month}：${m.n} 篇` }, el('i', { style: `height:${Math.max(4, (m.n / top) * 100)}%;--i:${i}` })))
     );
     const span = months.length ? el('div', { class: 'search-cols-axis label' }, el('span', {}, months[0].month), el('span', {}, months[months.length - 1].month)) : null;
     const tile = (cls, h, ...kids) => el('section', { class: `search-tile ${cls}` }, el('h3', { class: 'label' }, h), ...kids);
@@ -309,12 +314,12 @@ export default async function search(ctx = {}) {
   }
 
   // 一列只放判定、標題、媒體日期與廣告主；摘要、判定依據、作者、產業客戶、更正與提案收在「展開」
-  function row(h, terms) {
+  function row(h, terms, i = 0) {
     const adv = (h.advertisers || []).map((a) => a.name);
     const openBtn = el('button', { type: 'button', class: 'icon-btn search-toggle', 'aria-expanded': 'false', 'aria-pressed': 'false', 'aria-label': `展開詳情：${h.title}` }, chevron(false), chevron(true));
     const tr = el(
       'tr',
-      { class: 'search-row' },
+      { class: 'search-row', style: `--i:${Math.min(i, 20)}` },
       td(null, [tag(h.verdict), h.override ? el('span', { class: 'search-manual' }, '人工') : null], 'nowrap'),
       td(
         null,
@@ -326,6 +331,7 @@ export default async function search(ctx = {}) {
       ),
       td(null, [star(h), openBtn], 'actions')
     );
+    rowItem.set(tr, h);
     const detail = el('tr', { class: 'detail search-detail-row', hidden: true });
     openBtn.addEventListener('click', () => {
       const open = detail.hidden;
@@ -381,6 +387,43 @@ export default async function search(ctx = {}) {
 
   drawControls(null);
   run();
+  // 拖放投放區：收藏、加入提案、改判定。改判定可在提示上按「復原」
+  const verdictTarget = (k) => ({
+    key: `v-${k}`,
+    label: `改為${LABEL[k]}`,
+    cls: `v-${k}`,
+    accept: (h) => h.verdict !== k,
+    drop: async (h) => {
+      const prev = h.override;
+      await api('/api/override', { id: h.id, verdict: k, advertiser: prev?.advertiser || '', note: prev?.note || '' });
+      toast(`已改為${LABEL[k]}`, {
+        label: '復原',
+        run: async () => {
+          await api('/api/override', prev ? { id: h.id, verdict: prev.verdict, advertiser: prev.advertiser || '', note: prev.note || '' } : { id: h.id, clear: true });
+          toast('已復原');
+          run();
+        },
+      });
+      run();
+    },
+  });
+  enableDrag(results, (tr) => rowItem.get(tr), [
+    {
+      key: 'save',
+      label: '收藏',
+      cls: 'save',
+      accept: (h) => !savedIds.has(h.id),
+      drop: async (h, tr) => {
+        await api('/api/save', { id: h.id, action: 'add' });
+        savedIds.add(h.id);
+        tr.querySelector('td.actions .icon-btn[aria-pressed]')?.setAttribute('aria-pressed', 'true');
+        toast('已收藏');
+      },
+    },
+    ...(openProposal ? [{ key: 'proposal', label: '加入提案', cls: 'proposal', accept: () => true, drop: async (h) => proposalBtn(h)?.click() }] : []),
+    ...Object.keys(LABEL).map(verdictTarget),
+  ]);
+
   more.append(
     el('div', { class: 'filters' }, el('span', { class: 'label search-k' }, '媒體'), mediaSeg),
     el('div', { class: 'filters' }, el('span', { class: 'label search-k' }, '條件'), fInd, fAdv, fClient, fAuthor, fCorr, fSort, el('span', { class: 'spacer' }), clear)
@@ -394,7 +437,7 @@ export default async function search(ctx = {}) {
     help,
     el('div', { class: 'filters search-main' }, verdictSeg, rangeSeg, dates, el('span', { class: 'spacer' }), moreBtn),
     more,
-    el('div', { class: 'filters search-status' }, status, el('span', { class: 'spacer' }), csv),
+    el('div', { class: 'filters search-status' }, status, dragHint, el('span', { class: 'spacer' }), csv),
     results
   );
 }
