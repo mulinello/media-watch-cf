@@ -146,6 +146,7 @@ try {
   assert.equal((await post('/api/users', { email: 'vp@example.com', name: '副總', role: 'vp', dept: '公傳' })).status, 200);
   assert.equal((await post('/api/users', { email: 'sales@example.com', name: '小王', role: 'sales', dept: '公傳' })).status, 200);
   const team = await (await get('/api/users')).json();
+  assert.equal(team.users.find((u) => u.email === 'kiwiwamsn@gmail.com')?.role, 'gm', '先前開放的帳號比照總經理');
   assert.ok(team.users.some((u) => u.email === 'sales@example.com') && team.departments.includes('企整'));
   assert.equal((await post('/api/assign', { client: '台電', email: 'nobody@example.com', role: 'lead' })).status, 400, '沒帳號不能指派');
   assert.equal((await post('/api/assign', { client: '台電', email: 'sales@example.com', role: 'lead' })).status, 200);

@@ -139,6 +139,11 @@ CREATE INDEX IF NOT EXISTS idx_audit_user_at ON audit (user_email, at);
 -- 示範帳號一律 @example.com，無法登入；正式上線前在「帳號」頁停用即可。
 INSERT OR IGNORE INTO users (email, name, role, dept, status, created_at, created_by) VALUES
   ('nomowho@gmail.com', 'Nomo', 'sales', '企整', 'active', '2026-12-18T00:00:00Z', 'seed'),
+  -- 先前開放登入的同仁：權限比照總經理（Stephen 2026-12-18 指示）
+  ('kiwiwamsn@gmail.com', 'Kiwi', 'gm', NULL, 'active', '2026-12-18T00:00:00Z', 'seed'),
+  ('gogococonut@gmail.com', 'gogococonut', 'gm', NULL, 'active', '2026-12-18T00:00:00Z', 'seed'),
+  ('estelle.chou@gmail.com', 'Estelle', 'gm', NULL, 'active', '2026-12-18T00:00:00Z', 'seed'),
+  ('weitingwang13@gmail.com', '', 'gm', NULL, 'active', '2026-12-18T00:00:00Z', 'seed'),
   ('yeh.placeholder@example.com', '葉陶聖（整傳部總經理，待補 email）', 'gm', NULL, 'active', '2026-12-18T00:00:00Z', 'seed'),
   ('kuo.placeholder@example.com', '郭燕蓉（副總經理，待補 email）', 'vp', '企整', 'active', '2026-12-18T00:00:00Z', 'seed'),
   ('demo-vp@example.com', '示範副總（公傳）', 'vp', '公傳', 'active', '2026-12-18T00:00:00Z', 'seed'),

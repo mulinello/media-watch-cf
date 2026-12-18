@@ -38,7 +38,7 @@ HTTP /api/* ─► auth.js（Cloudflare Access 或 ADMIN_TOKEN）─► index.js
 3. 遵守 robots.txt。天下禁止 `/search`，所以不做站內搜尋。
 4. 所有寫入儀表板的外來文字用 `textContent`，不可用 `innerHTML`。樣式不得硬寫色值；手機（≤767）表格改卡片，任何寬度不得橫向捲動；沒有後端端點的按鈕不放上畫面。
 4-1. 儀表板只接受 Cloudflare Access（Google 登入）；不要為了方便加任何繞過登入的開關。本機開發用的 DEV_AUTH_EMAIL 只在 localhost 生效。
-4-2. 多人使用與權限（migration 0003）：角色由高到低為 admin（管理員，可多人）、gm（總經理，看全部）、vp（副總經理，綁部門，只看本部門業務）、sales（業務，只看自己）。後端每個端點用 `can(a, need)` 與 `scopeOf(a, db)` 檢查，前端 `public/js/me.js` 只決定按鈕要不要出現。帳號由管理員管理；總經理、副總經理也可在帳號頁新增與調整業務（副總經理限本部門）。`ADMIN_EMAILS` 裡的帳號永遠是管理員、不能被降級或停用。逐筆使用紀錄（`audit` 表，`/api/audit`）只有管理員看得到；筆記內容不得寫進紀錄。新增會被使用者觸發的端點時，GET 加到 `VIEW_ACTIONS`，寫入動作呼叫 `db.audit()`，並在 `public/js/views/usage-labels.js` 補中文名稱。
+4-2. 多人使用與權限（migration 0003）：角色由高到低為 admin（系統管理員，可多人）、gm（總經理，看全部）、vp（副總經理，綁部門，只看本部門業務）、sales（業務，只看自己）。後端每個端點用 `can(a, need)` 與 `scopeOf(a, db)` 檢查，前端 `public/js/me.js` 只決定按鈕要不要出現。帳號由系統管理員管理；總經理、副總經理也可在帳號頁新增與調整業務（副總經理限本部門）。`ADMIN_EMAILS` 裡的帳號永遠是系統管理員、不能被降級或停用。逐筆使用紀錄（`audit` 表，`/api/audit`）只有系統管理員看得到；筆記內容不得寫進紀錄。新增會被使用者觸發的端點時，GET 加到 `VIEW_ACTIONS`，寫入動作呼叫 `db.audit()`，並在 `public/js/views/usage-labels.js` 補中文名稱。
 4-3. 禁止爬蟲：`/robots.txt` 回 `Disallow: /`，所有回應帶 `X-Robots-Tag: noindex`；不要拿掉。
 5. 改判定規則要同步加測試到 `test/classify.test.mjs`；改到「開頁才拿得到的欄位」時，既有資料需要重判（作者歸類 API 會自動重判該作者）。
 6. 不把 `config/clients.json`、D1 匯出檔或 `/api/data` 整包讀進 AI 對話。要了解現況，呼叫 `GET /api/summary`（50 行以內純文字）。

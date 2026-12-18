@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { can, resolveUser, emailAllowed } from '../src/auth.js';
 import { cleanEmail, cleanUrl, cleanText, oneOf } from '../src/validate.js';
 
-test('角色權限：管理員 > 總經理 > 副總經理 > 業務', () => {
+test('角色權限：系統管理員 > 總經理 > 副總經理 > 業務', () => {
   assert.ok(can({ role: 'admin' }, 'gm'));
   assert.ok(can({ role: 'gm' }, 'vp'));
   assert.ok(!can({ role: 'gm' }, 'admin'), '總經理看不到逐筆操作紀錄、不能管帳號');
@@ -15,7 +15,7 @@ test('角色權限：管理員 > 總經理 > 副總經理 > 業務', () => {
   assert.ok(!can({ role: 'editor' }, 'sales'), '不認得的角色一律沒有權限');
 });
 
-test('沒有資料庫時：ADMIN_EMAILS 是管理員，ALLOWED_EMAILS 是業務，其他拒絕', async () => {
+test('沒有資料庫時：ADMIN_EMAILS 是系統管理員，ALLOWED_EMAILS 是業務，其他拒絕', async () => {
   const env = { ADMIN_EMAILS: 'boss@x.com', ALLOWED_EMAILS: 'a@x.com,@team.com' };
   assert.equal((await resolveUser('BOSS@x.com', env)).role, 'admin');
   assert.equal((await resolveUser('b@team.com', env)).role, 'sales');

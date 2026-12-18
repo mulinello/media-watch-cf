@@ -1,4 +1,4 @@
-// 帳號管理（只有管理員）：新增同仁、改角色與部門、停用；部門可新增。
+// 帳號管理（只有系統管理員）：新增同仁、改角色與部門、停用；部門可新增。
 // 同仁要能登入，還需要在 Cloudflare Access 政策裡允許他的 Google 帳號。
 import { el, td, table, empty, icon } from '../dom.js';
 import { api } from '../api.js';
@@ -113,8 +113,8 @@ async function draw(root) {
 
   const count = (r) => users.filter((u) => u.role === r && u.status === 'active').length;
   root.replaceChildren(el('div', {},
-    admin ? null : el('p', { class: 'label' }, myDept ? `你可以新增與調整${myDept}的業務帳號；其他角色請找管理員。` : '你可以新增與調整業務帳號；其他角色請找管理員。'),
-    el('div', { class: 'filters' }, el('span', { class: 'label' }, `啟用中：管理員 ${count('admin')} · 總經理 ${count('gm')} · 副總經理 ${count('vp')} · 業務 ${count('sales')}`)),
+    admin ? null : el('p', { class: 'label' }, myDept ? `你可以新增與調整${myDept}的業務帳號；其他角色請找系統管理員。` : '你可以新增與調整業務帳號；其他角色請找系統管理員。'),
+    el('div', { class: 'filters' }, el('span', { class: 'label' }, `啟用中：系統管理員 ${count('admin')} · 總經理 ${count('gm')} · 副總經理 ${count('vp')} · 業務 ${count('sales')}`)),
     msg,
     users.length ? table(['Email', '姓名', '角色', '部門', '狀態', '最後登入', ''], rows) : empty('還沒有同仁', '展開「新增同仁」加入第一位。'),
     fold(admin ? '新增同仁' : '新增業務', [form, el('p', { class: 'label' }, '同仁要能登入，Cloudflare Access 的登入政策也要允許他的 Google 帳號。')], { open: !users.length }),

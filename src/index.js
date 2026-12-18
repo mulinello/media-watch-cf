@@ -48,11 +48,11 @@ async function readJson(req, maxBytes = 200000) {
   return JSON.parse(body);
 }
 
-const forbid = (need) => json({ error: `需要${{ admin: '管理員', gm: '總經理', vp: '副總經理以上', sales: '登入' }[need]}權限` }, 403);
+const forbid = (need) => json({ error: `需要${{ admin: '系統管理員', gm: '總經理', vp: '副總經理以上', sales: '登入' }[need]}權限` }, 403);
 
 /**
  * 看得到誰的資料（客戶指派、提案、筆記、使用統計）：
- *   null＝全部（總經理、管理員、API token）；副總經理＝本部門所有人＋自己；業務＝自己
+ *   null＝全部（總經理、系統管理員、API token）；副總經理＝本部門所有人＋自己；業務＝自己
  */
 async function scopeOf(a, db) {
   if (a.via === 'token' || can(a, 'gm')) return null;
@@ -71,13 +71,13 @@ async function teamApi(req, env, url, a, db) {
   // 帳號
   if (p === '/api/users' && m === 'GET') {
     const [users, depts, scope] = await Promise.all([db.listUsers(), db.departments(), scopeOf(a, db)]);
-    // 管理員看完整資料；其他人只看得到所轄範圍內同仁的名字、角色、部門（指派客戶用）
+    // 系統管理員看完整資料；其他人只看得到所轄範圍內同仁的名字、角色、部門（指派客戶用）
     // 總經理、副總經理管理所轄業務（含停用的），所以給完整欄位；業務只看得到自己
     const list = can(a, 'admin') ? users : can(a, 'vp') ? users.filter((u) => !scope || scope.includes(u.email)) : users.filter((u) => u.email === me).map(({ email, name, role, dept }) => ({ email, name, role, dept }));
     return json({ users: list, departments: depts, canManage: can(a, 'admin') ? 'all' : can(a, 'vp') ? 'sales' : null, dept: a.dept || null });
   }
   if (p === '/api/users' && m === 'POST') {
-    // 管理員管全部帳號；總經理、副總經理只能新增或調整「業務」，副總經理限本部門
+    // 系統管理員管全部帳號；總經理、副總經理只能新增或調整「業務」，副總經理限本部門
     if (!can(a, 'vp')) return forbid('vp');
     const admin = can(a, 'admin');
     const b = await readJson(req);
@@ -93,7 +93,7 @@ async function teamApi(req, env, url, a, db) {
     if (!email) return json({ error: 'email 格式不正確' }, 400);
     const role = oneOf(b.role, ROLES, null);
     const status = oneOf(b.status, ['active', 'disabled'], 'active');
-    if (!role) return json({ error: '角色需為管理員、總經理、副總經理或業務' }, 400);
+    if (!role) return json({ error: '角色需為系統管理員、總經理、副總經理或業務' }, 400);
     const depts = await db.departments();
     const dept = b.dept ? oneOf(clean(b.dept, 20), depts, undefined) : null;
     if (dept === undefined) return json({ error: '部門不存在，先新增部門' }, 400);
@@ -103,10 +103,10 @@ async function teamApi(req, env, url, a, db) {
     const before = await db.getUser(email);
     if (!admin) {
       if (role !== 'sales') return json({ error: '主管只能新增或調整業務帳號' }, 403);
-      if (before && before.role !== 'sales') return json({ error: '這個帳號不是業務，請找管理員調整' }, 403);
+      if (before && before.role !== 'sales') return json({ error: '這個帳號不是業務，請找系統管理員調整' }, 403);
       if (a.role === 'vp' && (dept !== a.dept || (before && before.dept !== a.dept))) return json({ error: `副總經理只能管理${a.dept || '本部門'}的業務` }, 403);
     }
-    if (before?.role === 'admin' && before.status === 'active' && (role !== 'admin' || status !== 'active') && (await db.countAdmins()) <= 1) return json({ error: '至少要保留一位管理員' }, 400);
+    if (before?.role === 'admin' && before.status === 'active' && (role !== 'admin' || status !== 'active') && (await db.countAdmins()) <= 1) return json({ error: '至少要保留一位系統管理員' }, 400);
     await db.putUser({ email, name: clean(b.name, 40), role, dept, status }, me);
     forgetUser(email);
     await db.audit(me, before ? 'user.update' : 'user.add', email, { role, dept, status, before: before && { role: before.role, dept: before.dept, status: before.status } });
@@ -168,7 +168,7 @@ async function teamApi(req, env, url, a, db) {
     const tier = Object.fromEntries(meta.map((r) => [r.name, r.tier]));
     const metaInd = Object.fromEntries(meta.map((r) => [r.name, r.industry]));
     const ads = Object.fromEntries(st.ads.map((r) => [r.client, r]));
-    // 總經理、管理員看全部；副總經理看全部客戶，但只看得到本部門業務的指派與數字；業務只看指派給自己的客戶
+    // 總經理、系統管理員看全部；副總經理看全部客戶，但只看得到本部門業務的指派與數字；業務只看指派給自己的客戶
     const scope = await scopeOf(a, db);
     const inScope = (e) => !scope || scope.includes(e);
     const all = can(a, 'vp');
@@ -211,7 +211,7 @@ async function teamApi(req, env, url, a, db) {
     const current = (await db.assignments()).filter((r) => r.client === client);
     // 設主責會把原主責改為協同；原主責在其他部門時，副總經理不能動到他
     if (role === 'lead' && scope && current.some((r) => r.role === 'lead' && r.user_email !== email && !scope.includes(r.user_email)))
-      return json({ error: '這家客戶的主責在其他部門，請總經理或管理員調整' }, 409);
+      return json({ error: '這家客戶的主責在其他部門，請總經理或系統管理員調整' }, 409);
     await db.setAssign(client, email, role, me);
     await db.audit(me, role ? 'client.assign' : 'client.unassign', client, { email, role });
     const after = (await db.assignments()).filter((r) => r.client === client && (!scope || scope.includes(r.user_email)));
@@ -255,7 +255,7 @@ async function teamApi(req, env, url, a, db) {
     });
   }
 
-  // 提案機會：業務只看得到、改得到自己的；副總經理是本部門；總經理與管理員全部
+  // 提案機會：業務只看得到、改得到自己的；副總經理是本部門；總經理與系統管理員全部
   if (p === '/api/proposals' && m === 'GET') return json(await db.proposals({ client: clean(url.searchParams.get('client'), 40) || null, owners: await scopeOf(a, db) }));
   if (p === '/api/proposals' && m === 'POST') {
     const b = await readJson(req);
@@ -293,7 +293,7 @@ async function teamApi(req, env, url, a, db) {
     return json({ ok: true, proposal: await db.proposal(row.id) });
   }
 
-  // 客戶筆記：業務只看得到自己的；副總經理看本部門、總經理與管理員看全部（唯讀）。每人只能改自己的
+  // 客戶筆記：業務只看得到自己的；副總經理看本部門、總經理與系統管理員看全部（唯讀）。每人只能改自己的
   if (p === '/api/notes' && m === 'GET') {
     const client = clean(url.searchParams.get('client'), 40);
     const scope = await scopeOf(a, db);

@@ -1,5 +1,5 @@
 // 使用狀況：副總經理（本部門）、總經理（全部）看每位同仁的使用統計；
-// 管理員另外看得到每個人的逐筆操作紀錄（行為＋時間），可篩選與匯出。
+// 系統管理員另外看得到每個人的逐筆操作紀錄（行為＋時間），可篩選與匯出。
 import { el, td, table, empty, icon } from '../dom.js';
 import { api } from '../api.js';
 import { ROLE_LABEL } from '../me.js';
@@ -86,7 +86,7 @@ async function draw(root) {
     'div',
     {},
     el('div', { class: 'filters' }, seg, el('span', { class: 'spacer' }), el('span', { class: 'label' }, `${u.scope} · 有使用 ${active.length}／${u.people.length} 位`)),
-    rows.length ? table(['同仁', '使用天數', '最後使用', ...COLUMNS.map((c) => c[0])], rows, 'tight') : empty('還沒有同仁', '管理員在「帳號管理」新增後會出現。'),
+    rows.length ? table(['同仁', '使用天數', '最後使用', ...COLUMNS.map((c) => c[0])], rows, 'tight') : empty('還沒有同仁', '系統管理員在「帳號管理」新增後會出現。'),
     fold('每日使用人數與熱門搜尋', el('div', { class: 'two-col' }, el('section', {}, el('h3', {}, '每日使用人數'), daily), el('section', {}, el('h3', {}, '熱門搜尋字'), terms))),
     logFold
   );

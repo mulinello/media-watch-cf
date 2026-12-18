@@ -1,5 +1,5 @@
 // 客戶 x 業務總表。
-// 副總經理（本部門）、總經理與管理員（全部）：橫列是客戶、直欄是業務，點格子切換「主責 → 協同 → 未指派」。
+// 副總經理（本部門）、總經理與系統管理員（全部）：橫列是客戶、直欄是業務，點格子切換「主責 → 協同 → 未指派」。
 // 業務：只列出指派給自己的客戶。
 import { el, td, table, empty } from '../dom.js';
 import { api } from '../api.js';
@@ -172,7 +172,7 @@ async function draw(root) {
         { class: 'matrix-wrap' },
         el('table', { class: 'table assign-grid' }, el('thead', {}, el('tr', {}, ...['客戶', '分級', '近 90 天競媒廣編', '提案'].map((h) => el('th', { scope: 'col' }, h)), ...users.map((u) => el('th', { scope: 'col', class: 'mx', title: u.email }, short(u))), el('th', { class: 'm-only' }, '指派'))), body)
       )
-    : empty('還沒有可指派的業務', can('admin') ? '先到「帳號管理」新增業務。' : '請管理員新增本部門業務的帳號。');
+    : empty('還沒有可指派的業務', can('admin') ? '先到「帳號管理」新增業務。' : '請系統管理員新增本部門業務的帳號。');
 
   paint();
   root.replaceChildren(el('div', {},
