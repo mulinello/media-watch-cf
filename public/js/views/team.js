@@ -5,6 +5,7 @@ import { api } from '../api.js';
 import { me, ROLE_LABEL, ROLE_HINT } from '../me.js';
 import { twTime } from './usage-labels.js';
 import { fold } from './fold.js';
+import { kpi, kpis } from './viz.js';
 
 const ROLES = ['sales', 'vp', 'gm', 'admin'];
 const STATUS = { active: '啟用', disabled: '停用' };
@@ -114,7 +115,12 @@ async function draw(root) {
   const count = (r) => users.filter((u) => u.role === r && u.status === 'active').length;
   root.replaceChildren(el('div', {},
     admin ? null : el('p', { class: 'label' }, myDept ? `你可以新增與調整${myDept}的業務帳號；其他角色請找系統管理員。` : '你可以新增與調整業務帳號；其他角色請找系統管理員。'),
-    el('div', { class: 'filters' }, el('span', { class: 'label' }, `啟用中：系統管理員 ${count('admin')} · 總經理 ${count('gm')} · 副總經理 ${count('vp')} · 業務 ${count('sales')}`)),
+    kpis(
+      kpi('shield', '系統管理員', count('admin'), '位'),
+      kpi('crown', '總經理', count('gm'), '位'),
+      kpi('badge', '副總經理', count('vp'), '位', el('span', { class: 'delta muted' }, departments.join('、'))),
+      kpi('user', '業務', count('sales'), '位', el('span', { class: 'delta muted' }, `停用 ${users.filter((u) => u.status === 'disabled').length} 位`))
+    ),
     msg,
     users.length ? table(['Email', '姓名', '角色', '部門', '狀態', '最後登入', ''], rows) : empty('還沒有同仁', '展開「新增同仁」加入第一位。'),
     fold(admin ? '新增同仁' : '新增業務', [form, el('p', { class: 'label' }, '同仁要能登入，Cloudflare Access 的登入政策也要允許他的 Google 帳號。')], { open: !users.length }),

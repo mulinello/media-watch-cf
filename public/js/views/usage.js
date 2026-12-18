@@ -5,6 +5,8 @@ import { api } from '../api.js';
 import { ROLE_LABEL } from '../me.js';
 import { actionLabel, COLUMNS, twTime } from './usage-labels.js';
 import { fold } from './fold.js';
+import { kpi, kpis, card } from './viz.js';
+import { barList, legend, sparkline } from '../charts.js';
 
 let days = 30;
 
@@ -36,16 +38,41 @@ async function draw(root) {
     )
   );
 
-  // 每日使用人數：簡單橫向長條（數字一定寫出來，不只靠長度）
-  const maxUsers = Math.max(1, ...u.perDay.map((d) => d.users));
-  const daily = u.perDay.length
+  // 使用類型分三色：查資料（開啟、搜尋、看客戶）、做事（提案、筆記、收藏、更正）、匯出
+  const KINDS = [
+    ['查資料', 'var(--c-accent)', ['開啟', '搜尋', '看客戶']],
+    ['提案與筆記', 'var(--c-exec)', ['提案', '筆記', '收藏', '更正判定']],
+    ['匯出', 'var(--c-suspect)', ['匯出']],
+  ];
+  const kindSum = (p, labels) => COLUMNS.filter(([l]) => labels.includes(l)).reduce((n, [, acts]) => n + sum(p, acts), 0);
+  const total = (p) => KINDS.reduce((n, [, , labels]) => n + kindSum(p, labels), 0);
+  const ranked = u.people.filter((p) => total(p) > 0).sort((x, y) => total(y) - total(x));
+  const perPerson = ranked.length
     ? el(
-        'ul',
-        { class: 'bars' },
-        ...u.perDay.slice(-31).map((d) => el('li', {}, el('span', { class: 'label num' }, d.day.slice(5)), el('span', { class: 'bar', style: `width:${Math.round((d.users / maxUsers) * 100)}%` }), el('span', { class: 'num' }, `${d.users} 人 · ${d.n} 次`)))
+        'div',
+        {},
+        legend(KINDS.map(([name, color]) => [color, name])),
+        barList(
+          ranked.slice(0, 15).map((p) => ({
+            label: p.name || p.email,
+            sub: [ROLE_LABEL[p.role] || '已移除', p.dept, `${p.days} 天`].filter(Boolean).join(' · '),
+            value: total(p),
+            parts: KINDS.map(([name, color, labels]) => [color, kindSum(p, labels), name]),
+          })),
+          { unit: '次' }
+        )
       )
-    : empty('這段期間沒有使用紀錄', '同仁登入並開始使用後會出現。');
-  const terms = u.terms.length ? el('ol', { class: 'terms' }, ...u.terms.map((t) => el('li', {}, el('b', {}, t.q), el('span', { class: 'label' }, ` ${t.n} 次 · ${t.users} 人`)))) : el('p', { class: 'label' }, '還沒有搜尋紀錄。');
+    : empty('這段期間沒有人使用', '同仁登入並開始使用後會出現。');
+  const terms = u.terms.length ? barList(u.terms.slice(0, 10).map((t) => ({ label: t.q, sub: `${t.users} 人搜尋`, value: t.n })), { unit: '次' }) : el('p', { class: 'label' }, '還沒有搜尋紀錄。');
+  const days30 = u.perDay.slice(-31);
+  const totalN = u.perDay.reduce((n, d) => n + d.n, 0);
+  const allSum = (labels) => u.people.reduce((n, p) => n + kindSum(p, labels), 0);
+  const top = kpis(
+    kpi('users', '有使用的同仁', active.length, `／${u.people.length} 位`, sparkline(days30.map((d) => d.users))),
+    kpi('activity', '使用次數', totalN, '次', sparkline(days30.map((d) => d.n))),
+    kpi('search', '搜尋', allSum(['搜尋']), '次', el('span', { class: 'delta muted' }, `熱門字 ${u.terms.length} 個`)),
+    kpi('building', '查看客戶', allSum(['看客戶']), '次', el('span', { class: 'delta muted' }, `提案與筆記 ${allSum(['提案', '筆記'])} 次`))
+  );
 
   async function showLog(email = '', who = '全部同仁', changesOnly = false) {
     logBox.replaceChildren(el('div', { class: 'progress' }));
@@ -85,9 +112,10 @@ async function draw(root) {
   const view = el(
     'div',
     {},
-    el('div', { class: 'filters' }, seg, el('span', { class: 'spacer' }), el('span', { class: 'label' }, `${u.scope} · 有使用 ${active.length}／${u.people.length} 位`)),
-    rows.length ? table(['同仁', '使用天數', '最後使用', ...COLUMNS.map((c) => c[0])], rows, 'tight') : empty('還沒有同仁', '系統管理員在「帳號管理」新增後會出現。'),
-    fold('每日使用人數與熱門搜尋', el('div', { class: 'two-col' }, el('section', {}, el('h3', {}, '每日使用人數'), daily), el('section', {}, el('h3', {}, '熱門搜尋字'), terms))),
+    el('div', { class: 'filters' }, seg, el('span', { class: 'spacer' }), el('span', { class: 'label' }, `範圍：${u.scope}`)),
+    top,
+    el('div', { class: 'grid' }, el('div', { class: 'span-8' }, card('誰在用、用在哪裡', perPerson)), el('div', { class: 'span-4' }, card('熱門搜尋字', terms))),
+    rows.length ? fold('每人明細表', table(['同仁', '使用天數', '最後使用', ...COLUMNS.map((c) => c[0])], rows, 'tight')) : null,
     logFold
   );
   root.replaceChildren(view);

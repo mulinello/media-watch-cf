@@ -6,6 +6,8 @@ import { api } from '../api.js';
 import { can, me } from '../me.js';
 import { twTime } from './usage-labels.js';
 import { fold } from './fold.js';
+import { kpi, kpis, card } from './viz.js';
+import { barList, legend } from '../charts.js';
 
 const TIER = { key: '重點客戶', prospect: '潛在客戶', review: '待評估' };
 const ROLE = { lead: '主責', support: '協同' };
@@ -27,7 +29,8 @@ async function draw(root) {
   const d = await api('/api/assignments');
   if (!d.canAssign) return root.replaceChildren(mine(d));
 
-  const users = d.users.filter((u) => !f.dept || u.dept === f.dept);
+  // 直欄只放業務（總經理、副總經理不列）
+  const users = d.users.filter((u) => u.role === 'sales' && (!f.dept || u.dept === f.dept));
   const viewsOf = new Map(d.views.map((v) => [`${v.client}|${v.user_email}`, v]));
   const propsOf = new Map(d.proposalsByOwner.map((p) => [`${p.client}|${p.owner}`, p]));
   const msg = el('div', { role: 'status', 'aria-live': 'polite' });
@@ -41,6 +44,7 @@ async function draw(root) {
       const r = await api('/api/assign', { client: c.name, email: u.email, role: role || null });
       c.assignees = r.assignees;
       msg.replaceChildren();
+      drawSummary();
       return true;
     } catch (err) {
       msg.replaceChildren(el('div', { class: 'notice error' }, `${c.name}：${err.message}`));
@@ -140,7 +144,7 @@ async function draw(root) {
   );
   const ind = el('select', { 'aria-label': '產業' }, el('option', { value: '' }, '全部產業'), ...industries.map((x) => el('option', { value: x, selected: x === f.industry ? true : null }, x)));
   ind.addEventListener('change', () => ((f.industry = ind.value), paint()));
-  const depts = [...new Set(d.users.map((u) => u.dept).filter(Boolean))];
+  const depts = [...new Set(d.users.filter((u) => u.role === 'sales').map((u) => u.dept).filter(Boolean))];
   const dept =
     d.scope === 'all' && depts.length > 1
       ? el('select', { 'aria-label': '部門' }, el('option', { value: '' }, '全部部門'), ...depts.map((x) => el('option', { value: x, selected: x === f.dept ? true : null }, x)))
@@ -148,22 +152,40 @@ async function draw(root) {
   dept?.addEventListener('change', () => ((f.dept = dept.value), go()));
   const un = el('label', { class: 'check' }, el('input', { type: 'checkbox', checked: f.unassigned ? true : null, onchange: (e) => ((f.unassigned = e.target.checked), paint()) }), '只看未指派');
 
-  // ---- 每位業務負擔 ----
-  const load = users.map((u) => {
-    const lead = d.clients.filter((c) => roleOf(c, u.email) === 'lead').length;
-    const sup = d.clients.filter((c) => roleOf(c, u.email) === 'support').length;
-    const views = d.views.filter((v) => v.user_email === u.email).reduce((n, v) => n + v.n, 0);
-    const props = d.proposalsByOwner.filter((p) => p.owner === u.email);
-    return el(
-      'tr',
-      {},
-      td('業務', [el('b', {}, short(u)), el('span', { class: 'why' }, [u.dept, u.role === 'vp' ? '副總經理' : u.role === 'gm' ? '總經理' : ''].filter(Boolean).join(' · '))], 'title'),
-      td('主責', el('span', { class: 'num' }, String(lead))),
-      td('協同', el('span', { class: 'num' }, String(sup))),
-      td('近 30 天看客戶', el('span', { class: 'num' }, `${views} 次`)),
-      td('提案（進行中／全部）', el('span', { class: 'num' }, `${props.reduce((n, p) => n + p.open, 0)}／${props.reduce((n, p) => n + p.n, 0)}`))
+  // ---- 摘要：重點與潛在客戶的指派狀況、每位業務負責量（指派後即時更新） ----
+  const summary = el('div');
+  const loadBox = el('div');
+  function drawSummary() {
+    const focus = d.clients.filter((c) => c.tier !== 'review');
+    const inScope = (c) => c.assignees.some((a) => users.some((u) => u.email === a.email));
+    const led = focus.filter((c) => c.assignees.some((a) => a.role === 'lead')).length;
+    const none = focus.filter((c) => !inScope(c) && !c.othersAssigned).length;
+    const active = focus.filter((c) => c.ads90 > 0).length;
+    const ranked = users
+      .map((u) => ({ u, lead: d.clients.filter((c) => roleOf(c, u.email) === 'lead').length, sup: d.clients.filter((c) => roleOf(c, u.email) === 'support').length }))
+      .sort((x, y) => y.lead + y.sup - (x.lead + x.sup));
+    summary.replaceChildren(
+      kpis(
+        kpi('star', '重點與潛在客戶', focus.length, '家'),
+        kpi('check', '已有主責', led, '家', el('span', { class: 'delta muted' }, `占 ${focus.length ? Math.round((led / focus.length) * 100) : 0}%`)),
+        kpi('alert', '還沒人負責', none, '家', null, { warn: none > 0 }),
+        kpi('activity', '近 90 天競媒有廣編', active, '家', el('span', { class: 'delta muted' }, '可優先提案'))
+      )
     );
-  });
+    loadBox.replaceChildren(
+      users.length
+        ? card(
+            '每位業務負責量',
+            legend([['var(--c-ink)', '主責'], ['var(--c-accent)', '協同']]),
+            barList(
+              ranked.map(({ u, lead, sup }) => ({ label: short(u), sub: [u.dept, u.role === 'vp' ? '副總經理' : u.role === 'gm' ? '總經理' : ''].filter(Boolean).join(' · '), value: lead + sup, parts: [['var(--c-ink)', lead, '主責'], ['var(--c-accent)', sup, '協同']] })),
+              { unit: '家' }
+            )
+          )
+        : null
+    );
+  }
+  drawSummary();
 
   const scopeText = d.scope === 'all' ? '全部業務' : `${d.dept || '本部門'}業務`;
   const matrix = users.length
@@ -176,11 +198,12 @@ async function draw(root) {
 
   paint();
   root.replaceChildren(el('div', {},
+    summary,
     msg,
     el('div', { class: 'filters' }, q, tierSeg, fold('更多篩選', el('div', { class: 'filters' }, ind, dept, un)), el('span', { class: 'spacer' }), countLine),
     matrix,
     el('p', { class: 'label' }, `${scopeText} · 點格子切換主責、協同、未指派；滑鼠停在格子上看近 30 天開啟次數`),
-    users.length ? fold('每位業務負責量', table(['業務', '主責', '協同', '近 30 天看客戶', '提案（進行中／全部）'], load)) : null
+    loadBox
   ));
 }
 

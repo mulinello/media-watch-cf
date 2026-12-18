@@ -440,3 +440,10 @@ details.fold > summary .label { font-weight: 400; }
 .filters details.fold > .filters { margin: var(--sp-2) 0 0; }
 @media (prefers-reduced-motion: reduce) { details.fold > summary::before { transition: none; } }
 td input[disabled], td select[disabled], .field[disabled] { background: var(--c-bg); color: var(--c-muted); cursor: not-allowed; }
+
+/* 管理頁：KPI 標題前的圖示、警示數字 */
+.kpi-h { display: flex; align-items: center; gap: var(--sp-1); }
+.kpi-h svg.i { color: var(--c-accent); }
+.kpi.is-warn .kpi-v .num, .kpi.is-warn .kpi-h svg.i { color: var(--c-suspect); }
+.role-ico { display: inline-flex; align-items: center; gap: var(--sp-1); }
+.table.assign-grid td.title { min-width: 9em; }
