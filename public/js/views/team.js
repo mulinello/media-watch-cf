@@ -4,6 +4,7 @@ import { el, td, table, empty, icon } from '../dom.js';
 import { api } from '../api.js';
 import { me, ROLE_LABEL, ROLE_HINT } from '../me.js';
 import { twTime } from './usage-labels.js';
+import { fold } from './fold.js';
 
 const ROLES = ['sales', 'vp', 'gm', 'admin'];
 const STATUS = { active: '啟用', disabled: '停用' };
@@ -104,20 +105,11 @@ async function draw(root) {
 
   const count = (r) => users.filter((u) => u.role === r && u.status === 'active').length;
   root.replaceChildren(
-        el('p', { class: 'lead' }, `啟用中：管理員 ${count('admin')}、總經理 ${count('gm')}、副總經理 ${count('vp')}、業務 ${count('sales')} 位`),
-    el(
-      'div',
-      { class: 'notice' },
-      '新同仁要能登入，除了在這裡新增，Cloudflare Access 的登入政策也要允許他的 Google 帳號。沒在這裡新增的人，即使通過 Access 也進不了系統（舊名單上的帳號第一次登入時自動建成業務）。'
-    ),
+    el('div', { class: 'filters' }, el('span', { class: 'label' }, `啟用中：管理員 ${count('admin')} · 總經理 ${count('gm')} · 副總經理 ${count('vp')} · 業務 ${count('sales')}`)),
     msg,
-    el('h3', {}, '新增同仁'),
-    form,
-    el('h3', {}, `同仁（${users.length}）`),
-    users.length ? table(['Email', '姓名', '角色', '部門', '狀態', '最後登入', ''], rows) : empty('還沒有同仁', '用上方表單新增。'),
-    el('h3', {}, '部門'),
-    deptForm,
-    el('h3', {}, '角色可以做什麼'),
-    el('ul', { class: 'plain' }, ...ROLES.slice().reverse().map((r) => el('li', {}, el('b', {}, ROLE_LABEL[r]), `：${ROLE_HINT[r]}`)))
+    users.length ? table(['Email', '姓名', '角色', '部門', '狀態', '最後登入', ''], rows) : empty('還沒有同仁', '展開「新增同仁」加入第一位。'),
+    fold('新增同仁', [form, el('p', { class: 'label' }, '同仁要能登入，Cloudflare Access 的登入政策也要允許他的 Google 帳號。')], { open: !users.length }),
+    fold(`部門（${departments.length}）`, deptForm),
+    fold('角色可以做什麼', el('ul', { class: 'plain' }, ...ROLES.slice().reverse().map((r) => el('li', {}, el('b', {}, ROLE_LABEL[r]), `：${ROLE_HINT[r]}`))))
   );
 }

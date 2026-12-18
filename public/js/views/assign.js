@@ -5,13 +5,14 @@ import { el, td, table, empty } from '../dom.js';
 import { api } from '../api.js';
 import { can, me } from '../me.js';
 import { twTime } from './usage-labels.js';
+import { fold } from './fold.js';
 
 const TIER = { key: '重點客戶', prospect: '潛在客戶', review: '待評估' };
 const ROLE = { lead: '主責', support: '協同' };
 const NEXT = { '': 'lead', lead: 'support', support: '' };
 
 // 篩選條件跨重新整理保留在這個模組裡
-const f = { q: '', tier: '', industry: '', dept: '', unassigned: false };
+const f = { q: '', tier: 'key', industry: '', dept: '', unassigned: false };
 
 const short = (u) => u.name || u.email.split('@')[0];
 
@@ -67,7 +68,7 @@ async function draw(root) {
       else btn.disabled = false;
     });
     // 手機版卡片只列出有指派的人，未指派的收進下方「指派」選單
-    return td(short(u), [btn, v ? el('span', { class: 'why num' }, `看 ${v.n}`) : null], `mx ${role ? '' : 'unset'}`.trim());
+    return td(short(u), btn, `mx ${role ? '' : 'unset'}`.trim());
   }
 
   function addSelect(c, refresh) {
@@ -175,12 +176,11 @@ async function draw(root) {
 
   paint();
   root.replaceChildren(
-        el('p', { class: 'label' }, `範圍：${scopeText}。點格子切換主責、協同、未指派；一家客戶只有一位主責，設新主責時原主責改為協同。格子下方是近 30 天開啟該客戶的次數。`),
     msg,
-    el('div', { class: 'filters' }, q, tierSeg, ind, dept, un, el('span', { class: 'spacer' }), countLine),
+    el('div', { class: 'filters' }, q, tierSeg, fold('更多篩選', el('div', { class: 'filters' }, ind, dept, un)), el('span', { class: 'spacer' }), countLine),
     matrix,
-    users.length ? el('h3', {}, '每位業務負責量') : null,
-    users.length ? table(['業務', '主責', '協同', '近 30 天看客戶', '提案（進行中／全部）'], load) : null
+    el('p', { class: 'label' }, `${scopeText} · 點格子切換主責、協同、未指派；滑鼠停在格子上看近 30 天開啟次數`),
+    users.length ? fold('每位業務負責量', table(['業務', '主責', '協同', '近 30 天看客戶', '提案（進行中／全部）'], load)) : null
   );
 }
 

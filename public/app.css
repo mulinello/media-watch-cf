@@ -405,7 +405,6 @@ label.check { display: inline-flex; align-items: center; gap: var(--sp-1); curso
 /* 客戶 x 業務總表：格子按鈕 */
 .matrix-wrap { overflow-x: auto; }
 .table.assign-grid th.mx, .table.assign-grid td.mx { text-align: center; width: 64px; }
-.table.assign-grid td.mx .why { display: block; font-size: var(--text-label); color: var(--c-muted); }
 .pick { all: unset; cursor: pointer; display: inline-block; min-width: 40px; height: 28px; line-height: 28px; padding: 0 var(--sp-1); border: 1px solid var(--c-line); border-radius: var(--r-1); font-size: var(--text-label); color: var(--c-muted); text-align: center; }
 .pick:hover { border-color: var(--c-ink); }
 .pick.lead { background: var(--c-ink); border-color: var(--c-ink); color: var(--c-on-ink); font-weight: 700; }
@@ -424,7 +423,19 @@ label.check { display: inline-flex; align-items: center; gap: var(--sp-1); curso
   .matrix-wrap { overflow: visible; }
   .table.assign-grid td.mx { width: 100%; text-align: left; }
   .table.assign-grid td.mx.unset { display: none; }
-  .table.assign-grid td.mx .why { display: inline; margin-left: var(--sp-2); }
   .table.assign-grid td.m-only { display: block; }
   .table.assign-grid td.m-only.blank { display: none; }
 }
+
+/* 收合區塊：次要資訊預設收起 */
+details.fold { margin-top: var(--sp-4); border-top: 1px solid var(--c-line); }
+details.fold > summary { cursor: pointer; list-style: none; display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-3) 0; font-size: var(--text-lead); font-weight: 700; color: var(--c-ink); }
+details.fold > summary::-webkit-details-marker { display: none; }
+details.fold > summary::before { content: ""; width: 8px; height: 8px; border-right: 2px solid var(--c-muted); border-bottom: 2px solid var(--c-muted); transform: rotate(-45deg); transition: transform .15s; }
+details.fold[open] > summary::before { transform: rotate(45deg); }
+details.fold > summary .label { font-weight: 400; }
+.filters details.fold { margin: 0; border: 0; }
+.filters details.fold > summary { padding: 0 var(--sp-2); font-size: var(--text-body); font-weight: 400; height: 34px; }
+.filters details.fold[open] { flex-basis: 100%; }
+.filters details.fold > .filters { margin: var(--sp-2) 0 0; }
+@media (prefers-reduced-motion: reduce) { details.fold > summary::before { transition: none; } }
