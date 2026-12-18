@@ -41,7 +41,7 @@ const SECTIONS = [
     tabs: [
       { key: 'assign', label: '客戶 × 業務', mod: './views/assign.js', need: 'vp' },
       { key: 'usage', label: '使用狀況', mod: './views/usage.js', need: 'vp' },
-      { key: 'team', label: '帳號管理', mod: './views/team.js', need: 'admin' },
+      { key: 'team', label: '帳號管理', mod: './views/team.js', need: 'vp' },
       { key: 'authors', label: '作者名冊', mod: './views/authors.js' },
       { key: 'list', label: '客戶名單', mod: './views/clients.js' },
       { key: 'runs', label: '執行紀錄', mod: './views/runs.js' },
