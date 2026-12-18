@@ -532,9 +532,25 @@ export class DB {
     const r = await this.d1.prepare('SELECT * FROM proposals WHERE id = ?').bind(id).first();
     return r ? { ...r, sources: J(r.sources, []) } : null;
   }
-  async putProposal(p, by) {
+  /**
+   * version：修改時帶讀到的 updated_at，與資料庫不符就不寫（回 false）。新增時為 null。
+   * audit：auditIfChangedStmt，同一個交易，有寫入才記。
+   */
+  async putProposal(p, by, { version = null, audit = null } = {}) {
     const t = now();
-    await this.d1
+    if (version) {
+      const [r] = await this.d1.batch([
+        this.d1
+          .prepare(
+            `UPDATE proposals SET title = ?, client = ?, industry = ?, angle = ?, next_step = ?, status = ?, due = ?, visibility = ?, sources = ?, updated_at = ?, updated_by = ?
+             WHERE id = ? AND updated_at = ?`
+          )
+          .bind(p.title, p.client, p.industry, p.angle, p.next_step, p.status, p.due, p.visibility, JSON.stringify(p.sources || []), t, by, p.id, version),
+        ...(audit ? [audit] : []),
+      ]);
+      return !!r.meta?.changes;
+    }
+    const ins = this.d1
       .prepare(
         `INSERT INTO proposals (id, title, client, industry, angle, next_step, status, due, owner, visibility, sources, created_at, updated_at, updated_by)
          VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)
@@ -542,8 +558,9 @@ export class DB {
            next_step = excluded.next_step, status = excluded.status, due = excluded.due, visibility = excluded.visibility,
            sources = excluded.sources, updated_at = excluded.updated_at, updated_by = excluded.updated_by`
       )
-      .bind(p.id, p.title, p.client, p.industry, p.angle, p.next_step, p.status, p.due, p.owner, p.visibility, JSON.stringify(p.sources || []), t, t, by)
-      .run();
+      .bind(p.id, p.title, p.client, p.industry, p.angle, p.next_step, p.status, p.due, p.owner, p.visibility, JSON.stringify(p.sources || []), t, t, by);
+    await this.d1.batch([ins, ...(audit ? [audit] : [])]);
+    return true;
   }
   /** 只改狀態（拖放用）。version＝讀到的 updated_at，不一致表示別人改過，回 false */
   async setProposalStatus(id, status, version, by, audit = null) {

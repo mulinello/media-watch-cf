@@ -254,6 +254,8 @@ try {
   assert.equal(moved.status, 200);
   assert.equal((await moved.json()).proposal.title, 'E2E 提案', '只改狀態不動其他欄位');
   assert.equal((await nomo.post('/api/proposals/status', { id: prop.id, status: 'won', updated_at: prop.updated_at })).status, 403, '業務不能改別人的提案');
+  assert.equal((await post('/api/proposals', { id: prop.id, title: '舊版編輯', updated_at: prop.updated_at })).status, 409, '完整編輯也檢查版本');
+  assert.equal((await post('/api/proposals', { id: prop.id, title: '沒帶版本' })).status, 400);
   assert.equal((await nomo.post('/api/event', { page: 'assignments' })).status, 200);
   assert.equal((await nomo.post('/api/event', { page: 'x' })).status, 400);
   for (const page of ['__proto__', 'constructor', ['assignments']]) assert.equal((await nomo.post('/api/event', { page })).status, 400, `page=${JSON.stringify(page)}`);
@@ -263,6 +265,7 @@ try {
   assert.equal((await nomo.post('/api/notes', { client: 'E2E測試客戶', body: 'x' })).status, 403);
   assert.equal((await nomo.post('/api/proposals', { title: '新潛在客戶', client: 'E2E無人負責' })).status, 200);
   assert.equal((await nomo.post('/api/notes', { client: '國泰金控', body: '自己負責的' })).status, 200);
+  assert.equal((await nomo.post('/api/notes', { id: '  ', client: 'E2E測試客戶', body: 'x' })).status, 403, '空白 id 視為新增，要檢查客戶');
 
   // 8. 收尾 cron
   await fetch(`${base}/__scheduled?cron=${encodeURIComponent('0 4 * * *')}`);

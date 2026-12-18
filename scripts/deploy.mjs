@@ -8,8 +8,28 @@ const QUEUE = 'media-watch-jobs';
 const wr = (args, opts = {}) => execFileSync('npx', ['wrangler', ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'], ...opts });
 
 // 正式部署不得帶本機開發開關（DEV、DEV_ROLE、DEV_AUTH_EMAIL 會開啟免登入的測試身分）
-const raw = fs.readFileSync('wrangler.jsonc', 'utf8');
-const bad = ['DEV', 'DEV_ROLE', 'DEV_AUTH_EMAIL', 'DEV_FETCH_ORIGIN'].filter((k) => new RegExp(`^\\s*"${k}"\\s*:`, 'm').test(raw));
+// 解析 JSONC（去註解與結尾逗號，字串內的 // 保留）後檢查 vars，單行寫法也擋得到
+function parseJsonc(src) {
+  let out = '';
+  for (let i = 0; i < src.length; i++) {
+    const c = src[i];
+    if (c === '"') {
+      let j = i + 1;
+      while (j < src.length && src[j] !== '"') j += src[j] === '\\' ? 2 : 1;
+      out += src.slice(i, j + 1);
+      i = j;
+    } else if (c === '/' && src[i + 1] === '/') {
+      while (i < src.length && src[i] !== '\n') i++;
+      out += '\n';
+    } else if (c === '/' && src[i + 1] === '*') {
+      i = src.indexOf('*/', i + 2) + 1;
+      if (i === 0) break;
+    } else out += c;
+  }
+  return JSON.parse(out.replace(/,(\s*[}\]])/g, '$1'));
+}
+const vars = parseJsonc(fs.readFileSync('wrangler.jsonc', 'utf8')).vars || {};
+const bad = ['DEV', 'DEV_ROLE', 'DEV_AUTH_EMAIL', 'DEV_FETCH_ORIGIN'].filter((k) => k in vars);
 if (bad.length) {
   console.error(`wrangler.jsonc 的 vars 不可含 ${bad.join('、')}，停止部署`);
   process.exit(1);

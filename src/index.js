@@ -340,6 +340,10 @@ async function teamApi(req, env, url, a, db) {
     if (!title) return json({ error: '提案需要標題' }, 400);
     // 新增，或把提案改掛到另一家客戶時才檢查（客戶後來換人負責，原提案仍可編輯）
     const nextClient = clean(b.client, 40) || null;
+    // 修改既有提案要帶讀到的 updated_at，別人先改過（例如拖放改了狀態）回 409，不會蓋掉
+    const version = clean(b.updated_at, 40);
+    if (prev && !version) return json({ error: '修改提案需要 updated_at' }, 400);
+    if (prev && version !== prev.updated_at) return json({ error: '這個提案剛被其他人修改，請重新整理', proposal: prev }, 409);
     if ((!prev || nextClient !== prev.client) && !(await clientWritable(a, db, nextClient))) return notYours();
     const sources = (Array.isArray(b.sources) ? b.sources : []).slice(0, 20).map((x) => ({ title: clean(x?.title, 200), url: cleanUrl(x?.url), articleId: clean(x?.articleId, 300) || null })).filter((x) => x.url);
     const row = {
@@ -355,8 +359,8 @@ async function teamApi(req, env, url, a, db) {
       visibility: 'team',
       sources,
     };
-    await db.putProposal(row, me);
-    await db.audit(me, prev ? 'proposal.update' : 'proposal.add', row.id, { title, status: row.status });
+    const saved = await db.putProposal(row, me, { version: prev ? version : null, audit: db.auditIfChangedStmt(me, prev ? 'proposal.update' : 'proposal.add', row.id, { title, status: row.status }) });
+    if (!saved) return json({ error: '這個提案剛被其他人修改，請重新整理', proposal: await db.proposal(row.id) }, 409);
     return json({ ok: true, proposal: await db.proposal(row.id) });
   }
 
@@ -369,9 +373,10 @@ async function teamApi(req, env, url, a, db) {
     const key = `${me}|${action}`;
     const t = Date.now();
     if (a.via !== 'token' && !(t - (pageSeen.get(key) || 0) < 60e3)) {
-      pageSeen.set(key, t);
-      if (pageSeen.size > 2000) pageSeen.clear();
       await db.audit(me, action, null, null);
+      // 寫入成功才記時間，失敗時下一次還會再寫
+      if (pageSeen.size > 2000) pageSeen.clear();
+      pageSeen.set(key, t);
     }
     return json({ ok: true });
   }
@@ -392,11 +397,13 @@ async function teamApi(req, env, url, a, db) {
     const client = clean(b.client, 40);
     const body = cleanText(b.body, 5000);
     if (!client || !body) return json({ error: '需要客戶與內容' }, 400);
-    if (!b.id && !(await clientWritable(a, db, client))) return notYours();
-    const id = await db.putNote({ id: clean(b.id, 60) || null, client, body }, me);
+    // id 先正規化，授權、寫入、紀錄共用同一個值
+    const noteId = clean(b.id, 60) || null;
+    if (!noteId && !(await clientWritable(a, db, client))) return notYours();
+    const id = await db.putNote({ id: noteId, client, body }, me);
     if (!id) return json({ error: '找不到這則筆記' }, 404);
     // 只記動作與客戶，不記筆記內容（筆記只有本人看得到）
-    await db.audit(me, b.id ? 'note.update' : 'note.add', client, null);
+    await db.audit(me, noteId ? 'note.update' : 'note.add', client, null);
     return json({ ok: true, id });
   }
 
