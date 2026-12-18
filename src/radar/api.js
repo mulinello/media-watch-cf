@@ -6,8 +6,13 @@ import { clean } from '../validate.js';
 
 const pick = (v, list) => (list.includes(v) ? v : '');
 // 「立即蒐集」：AI 額度全站共用，只給系統管理員、總經理、副總經理。
-// 多人版（角色 admin／gm／vp／sales）合併前 authenticate 不帶 role，維持所有登入者可用。
-export const canRunRadar = (user) => !user?.role || ['admin', 'gm', 'vp'].includes(user.role);
+// 缺角色一律拒絕（多人版 #15 上線前，只有舊名單帳號，此按鈕暫不開放）。
+export const canRunRadar = (user) => ['admin', 'gm', 'vp'].includes(user?.role);
+const intIn = (v, def, min, max) => {
+  if (v == null || v === '') return def;
+  const n = Number(v);
+  return Number.isInteger(n) && n >= min && n <= max ? n : null;
+};
 
 /** 回傳 Response；不是雷達的路徑回 null。json(data, status)、readJson(req) 由 index.js 傳入 */
 export async function radarApi(req, env, url, { json, readJson, user }) {
@@ -22,18 +27,25 @@ export async function radarApi(req, env, url, { json, readJson, user }) {
     const cfg = await radarConfig(db);
     const days = [7, 30, 90, 180].includes(Number(sp.get('days'))) ? Number(sp.get('days')) : 30;
     const client = sp.get('client') === '__any' ? '__any' : pick(sp.get('client') || '', cfg.clients.map((c) => c.name));
+    const limit = intIn(sp.get('limit'), 100, 1, 300);
+    const offset = intIn(sp.get('offset'), 0, 0, 10000);
+    if (limit == null || offset == null) return json({ error: 'limit 需為 1–300、offset 需為 0–10000 的整數' }, 400);
+    // clients=玉山金控,全聯：任一客戶相關即列出（今日頁「我負責客戶的產業新聞」用），最多 50 家；
+    // 有帶 clients 但沒有一家在名單內，回空結果，不退回全站
+    const clientsRaw = sp.has('clients') ? sp.get('clients').split(',').map((c) => c.trim()).filter(Boolean) : null;
+    const clientsAny = (clientsRaw || []).filter((c) => cfg.clients.some((x) => x.name === c)).slice(0, 50);
+    if (clientsRaw && !clientsAny.length) return json({ days, total: 0, items: [] });
     const res = await rdb.list({
       days,
       industry: pick(sp.get('industry') || '', [...Object.keys(cfg.industries), '']),
       client,
-      // clients=玉山金控,全聯：任一客戶相關即列出（今日頁「我負責客戶的產業新聞」用），最多 50 家
-      clientsAny: (sp.get('clients') || '').split(',').map((c) => c.trim()).filter((c) => cfg.clients.some((x) => x.name === c)).slice(0, 50),
+      clientsAny,
       importance: pick(sp.get('importance') || '', ['高', '一般']),
       type: pick(sp.get('type') || '', ['官方消息', '新聞', '活動', 'Campaign']),
       source: pick(sp.get('source') || '', cfg.sources.map((s) => s.id)),
       q: clean(sp.get('q'), 60),
-      limit: Math.min(Math.max(Number(sp.get('limit')) || 100, 1), 300),
-      offset: Math.max(Number(sp.get('offset')) || 0, 0),
+      limit,
+      offset,
     });
     return json({ days, ...res });
   }

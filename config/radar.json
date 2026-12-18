@@ -10,7 +10,9 @@
   "chunkSize": 4,
   "ai": {
     "enabled": true,
-    "model": "@cf/qwen/qwen3-30b-a3b-fp8",
+    "model": "@cf/google/gemma-4-26b-a4b-it",
+    "backfillPerRun": 8,
+    "maxTries": 2,
     "dailyMax": 80,
     "maxInputChars": 1800,
     "maxOutputTokens": 700

@@ -10,6 +10,17 @@ import { parseFeed, parseList, parseDetail, canonical } from './parse.js';
 import { matchClients, industryOf, typeOf, importanceOf, relevant, verdictOf } from './match.js';
 import { summarize, fallbackSummary } from './ai.js';
 
+const FETCH_MAX_TRIES = 3;
+/** 文章頁只抓來源自己的網域（config 可用 articleHosts 補列），列表裡指到別站的連結一律略過 */
+export const articleHosts = (src) => [new URL(src.url).hostname, ...(src.articleHosts || [])];
+const onArticleHost = (src, url) => {
+  try {
+    return articleHosts(src).includes(new URL(url).hostname);
+  } catch {
+    return false;
+  }
+};
+
 /** 設定：config/radar.json，D1 state「radar:settings」可覆寫（陣列整個取代） */
 export async function radarConfig(db) {
   const o = (await db.getState('radar:settings')) || {};
@@ -51,6 +62,8 @@ export async function startRadar(env, only) {
   const ids = cfg.sources.filter((s) => s.enabled && (!only || only.includes(s.id))).map((s) => s.id);
   const day = today();
   if (ids.length) await env.QUEUE.sendBatch(ids.map((sourceId) => ({ body: { type: 'radar-discover', sourceId, day } })));
+  // 補摘要：一小時後再跑，讓當天新文章先用額度；之前失敗、略過或額度用完的在剩餘額度內補做
+  if (cfg.ai.enabled && env.AI) await env.QUEUE.send({ type: 'radar-ai', day }, { delaySeconds: 3600 });
   const purged = await new RadarDB(env.DB).purge(cfg.retentionDays);
   await db.setState('radar:lastStart', { at: new Date().toISOString(), sources: ids, purged });
   return ids;
@@ -59,6 +72,7 @@ export async function startRadar(env, only) {
 export async function handleRadar(env, body) {
   if (body.type === 'radar-discover') return discover(env, body);
   if (body.type === 'radar-fetch') return fetchChunk(env, body);
+  if (body.type === 'radar-ai') return backfillAi(env, body);
 }
 
 async function discover(env, { sourceId, day }) {
@@ -76,12 +90,16 @@ async function discover(env, { sourceId, day }) {
     if (e.blocked) await rt.db.setState(`radar:blocked:${sourceId}:${day}`, { at: Date.now(), status: e.status });
   }
   const listed = items.length;
-  items = items.filter((i) => inWindow(i.date, rt.cfg.windowDays));
+  items = items.filter((i) => inWindow(i.date, rt.cfg.windowDays) && onArticleHost(src, i.url));
   // RSS 有標題與摘要，先過濾不相關的，省下讀文章頁的請求
   if (src.format === 'rss') items = items.filter((i) => relevant(`${i.title} ${i.summary || ''}`, src, rt.cfg));
   const ids = items.map((i) => idOf(i.url));
-  const exist = await rt.rdb.existingIds(ids);
-  let fresh = items.filter((_, k) => !exist.has(ids[k]));
+  // 已收錄的不再抓；上次暫時失敗（retry）且未滿 3 次的再排一次，並帶上已試次數
+  const exist = await rt.rdb.fetchState(ids);
+  let fresh = items
+    .map((i, k) => ({ ...i, tries: exist.get(ids[k])?.fetch_tries || 0, known: exist.get(ids[k]) }))
+    .filter((i) => !i.known || (i.known.fetch_status === 'retry' && i.tries < FETCH_MAX_TRIES))
+    .map(({ known: _k, ...i }) => i);
   if (fresh.length > rt.cfg.perSourceMax) {
     rt.warn(`新網址 ${fresh.length} 篇，只處理最新 ${rt.cfg.perSourceMax} 篇`);
     fresh = fresh.slice(0, rt.cfg.perSourceMax);
@@ -102,9 +120,19 @@ async function fetchChunk(env, { sourceId, day, items }) {
     await rt.db.logRun(day, `radar:${sourceId}`, 'fetch', { skipped: items.length, reason: 'blocked-today' }, []);
     return;
   }
-  const rows = [];
+  // 佇列重試時整塊重送：已寫入且不需重抓的跳過，不重抓、不重扣 AI 額度
+  const done = await rt.rdb.fetchState(items.map((i) => idOf(i.url)));
+  let stored = 0;
+  let summarized = 0;
   for (const item of items) {
+    const prev = done.get(idOf(item.url));
+    if (prev && prev.fetch_status !== 'retry') {
+      rt.stats.dup = (rt.stats.dup || 0) + 1;
+      continue;
+    }
+    if (!onArticleHost(src, item.url)) continue;
     let d = { title: '', date: null, text: '', description: '' };
+    let fetchStatus = 'ok';
     try {
       const r = await politeFetch(rt, item.url);
       if (r.robots) {
@@ -112,25 +140,36 @@ async function fetchChunk(env, { sourceId, day, items }) {
         continue;
       }
       if (r.status === 200) d = parseDetail(r.text, rt.cfg.ai.maxInputChars);
-      else rt.warn(`HTTP ${r.status}：${item.url}`);
+      else {
+        // 5xx 與連線錯誤下次再試；4xx 視為永久失敗，只留列表標題
+        fetchStatus = r.status >= 500 ? 'retry' : 'failed';
+        rt.warn(`HTTP ${r.status}：${item.url}`);
+      }
     } catch (e) {
       if (e.blocked) {
         rt.warn(`被擋（${e.status}），今天停止此來源`);
         await rt.db.setState(`radar:blocked:${sourceId}:${day}`, { at: Date.now(), status: e.status });
         break;
       }
+      fetchStatus = /白名單|https|轉址/.test(e.message) ? 'failed' : 'retry';
       rt.warn(`${item.url}：${e.message}`);
     }
-    const row = await buildItem(rt, src, item, d);
-    if (row) rows.push(row);
+    const tries = (item.tries || 0) + (fetchStatus === 'ok' ? 0 : 1);
+    if (fetchStatus === 'retry' && tries >= FETCH_MAX_TRIES) fetchStatus = 'failed';
+    const row = await buildItem(rt, src, item, d, fetchStatus);
+    if (!row) continue;
+    row.fetch_tries = tries;
+    // 逐則寫入：中途失敗重送時，已完成的不會重做
+    await rt.rdb.upsert([row]);
+    stored += 1;
+    if (row.ai_status === 'done') summarized += 1;
   }
-  await rt.rdb.upsert(rows);
-  Object.assign(rt.stats, { items: items.length, stored: rows.length, summarized: rows.filter((r) => r.ai_status === 'done').length });
+  Object.assign(rt.stats, { items: items.length, stored, summarized });
   await rt.db.logRun(day, `radar:${sourceId}`, 'fetch', rt.stats, rt.warnings);
 }
 
 /** 規則判定＋摘要，回傳要寫入的一列；與來源無關則回 null */
-export async function buildItem(rt, src, item, d) {
+export async function buildItem(rt, src, item, d, fetchStatus = 'ok') {
   const cfg = rt.cfg;
   const title = (d.title && d.title.length >= 6 ? d.title : item.title || d.title || '').trim();
   if (!title) return null;
@@ -155,7 +194,9 @@ export async function buildItem(rt, src, item, d) {
     date,
     industry: industryOf(text, cfg, { sourceIndustry: src.industry, clientNames: clients }),
     type: typeOf(src, text, cfg),
-    verdict: verdictOf(src),
+    // 沒讀到文章頁只有列表標題，不能標已確認
+    verdict: fetchStatus === 'ok' ? verdictOf(src) : '待確認',
+    fetch_status: fetchStatus,
     // 標題直接點名客戶，或有法說、營收、政策、MOU 等字樣才列為「高」
     importance: importanceOf(title, matchClients(title, cfg.clients), cfg),
     clients,
@@ -165,7 +206,9 @@ export async function buildItem(rt, src, item, d) {
   const kindLabel = { official: '官方新聞', gov: '政府新聞稿', news: '媒體報導' }[src.kind] || '公開資料';
   const baseEvidence = `原始來源為${src.name}${kindLabel}${date ? `，發布於 ${date}` : ''}。`;
   let s = null;
+  row.ai_tries = 0;
   if (cfg.ai.enabled && rt.env.AI && row.excerpt.length >= 40 && (await takeAiQuota(rt, row))) {
+    row.ai_tries = 1;
     try {
       const r = await summarize(rt.env, row, cfg.ai);
       s = r.result;
@@ -201,4 +244,47 @@ async function takeAiQuota(rt, row) {
   st.n += 1;
   await rt.db.setState(key, st);
   return true;
+}
+
+/**
+ * 補摘要：之前失敗、略過或額度用完、還留著原文節錄的，在當日剩餘額度內補做；每則最多試 ai.maxTries 次。
+ * 每則一個 AI 呼叫，每次最多 backfillPerRun 則，還有剩且額度夠就再排一則接著做。
+ */
+export async function backfillAi(env, { day, round = 0 }) {
+  const rt = await runtime(env, 'ai');
+  const cfg = rt.cfg;
+  if (!cfg.ai.enabled || !env.AI) return;
+  const todo = await rt.rdb.needsAi(cfg.ai.backfillPerRun, cfg.ai.maxTries, cfg.windowDays);
+  let done = 0;
+  let quotaOut = false;
+  for (const it of todo) {
+    if (!(await takeAiQuota(rt, it))) {
+      quotaOut = true;
+      break;
+    }
+    const kindLabel = { official: '官方新聞', gov: '政府新聞稿', news: '媒體報導' }[it.source_kind] || '公開資料';
+    const baseEvidence = `原始來源為${it.source_name}${kindLabel}${it.date ? `，發布於 ${it.date}` : ''}。`;
+    try {
+      const r = await summarize(env, it, cfg.ai);
+      const s = r.result;
+      await rt.rdb.setAi(it.id, {
+        ai_status: 'done',
+        ai_model: r.model,
+        topic: s.topic,
+        facts: s.facts,
+        evidence: s.evidence ? `${baseEvidence}${s.evidence}` : baseEvidence,
+        inference: s.inference,
+        angle: s.angle,
+        questions: s.questions,
+        event_date: s.event_date || null,
+      });
+      done += 1;
+    } catch (e) {
+      rt.warn(`補摘要失敗：${e.message}`);
+      await rt.rdb.setAi(it.id, { ai_status: 'failed' });
+    }
+  }
+  Object.assign(rt.stats, { candidates: todo.length, summarized: done, quotaOut });
+  await rt.db.logRun(day, 'radar:ai', 'backfill', rt.stats, rt.warnings);
+  if (!quotaOut && todo.length === cfg.ai.backfillPerRun && round < 10) await env.QUEUE.send({ type: 'radar-ai', day, round: round + 1 });
 }

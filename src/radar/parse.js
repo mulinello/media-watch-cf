@@ -14,11 +14,19 @@ export function normDate(s) {
     const mo = Number(m[2]);
     const d = Number(m[3]);
     if (y < 2000 || y > 2100 || mo < 1 || mo > 12 || d < 1 || d > 31) return null;
-    return `${y}-${String(mo).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+    return realDay(`${y}-${String(mo).padStart(2, '0')}-${String(d).padStart(2, '0')}`);
   }
   const p = Date.parse(t); // RFC 822（RSS pubDate）
-  if (!Number.isNaN(p)) return new Date(p + 8 * 3600e3).toISOString().slice(0, 10);
+  if (!Number.isNaN(p)) return realDay(new Date(p + 8 * 3600e3).toISOString().slice(0, 10));
   return null;
+}
+
+/** 擋掉不存在的日期（2 月 30 日）與兩天後以上的發布日期 */
+function realDay(s, now = Date.now()) {
+  const t = Date.parse(`${s}T00:00:00Z`);
+  if (Number.isNaN(t) || new Date(t).toISOString().slice(0, 10) !== s) return null;
+  if (t > now + 8 * 3600e3 + 2 * 86400e3) return null;
+  return s;
 }
 
 const tagText = (block, name) => {

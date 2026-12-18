@@ -75,7 +75,7 @@ export default async function radar(ctx = {}) {
   const fQ = el('input', { type: 'search', placeholder: '搜尋議題、客戶、關鍵字', 'aria-label': '搜尋', value: f.q });
   const count = el('span', { class: 'label', role: 'status' });
   const holder = el('div');
-  let shown = PAGE;
+  let seq = 0; // 快速切換篩選時，只採用最後一次請求的結果
   let timer = null;
 
   fClient.addEventListener('input', () => ((f.client = fClient.value), load()));
@@ -99,7 +99,10 @@ export default async function radar(ctx = {}) {
       ...(it.questions?.length ? [el('dt', { class: 'label' }, '拜訪可問'), el('dd', {}, el('ul', { class: 'plain' }, ...it.questions.map((q) => el('li', {}, q))))] : []),
       ...section('活動／重要日期', it.event_date),
       ...section('類型與判定', [it.type, it.verdict, it.source_name].filter(Boolean).join('｜')),
-      it.ai_status === 'done' ? null : el('dd', { class: 'label' }, it.ai_status === 'failed' ? '自動摘要失敗，以上為原文前段。' : '尚未做自動摘要，以上為原文前段。')
+      it.fetch_status && it.fetch_status !== 'ok' ? el('dd', { class: 'label' }, '沒讀到原文頁，只有列表標題，請點標題查看原文。') : null,
+      it.ai_status === 'done'
+        ? el('dd', { class: 'label' }, 'AI 摘要：由模型依原文整理，數字與引述請以原文為準。')
+        : el('dd', { class: 'label' }, it.ai_status === 'failed' ? '自動摘要失敗，以上為原文前段。' : '尚未做自動摘要，以上為原文前段。')
     );
 
   const toggle = (it, btn, row) => {
@@ -166,21 +169,27 @@ export default async function radar(ctx = {}) {
       }
       return tr;
     });
-    const moreBtn = data.total > data.items.length ? el('button', { type: 'button', class: 'btn more', onclick: () => ((shown += PAGE), load()) }, `再顯示 ${Math.min(PAGE, data.total - data.items.length)} 則`) : null;
+    const moreBtn = data.total > data.items.length ? el('button', { type: 'button', class: 'btn more', onclick: () => load(true) }, `再顯示 ${Math.min(PAGE, data.total - data.items.length)} 則`) : null;
     holder.replaceChildren(...[table(['日期', '情報', '產業', ''], rows), moreBtn].filter(Boolean));
     // 列表依序淡入，前 12 列錯開出場
     rows.slice(0, 12).forEach((tr, i) => motion(tr, [{ opacity: 0, transform: 'translateY(4px)' }, { opacity: 1, transform: 'none' }], { delay: i * 30 }));
   };
 
-  async function load() {
+  // append：「再顯示」用 offset 接著往下讀，不受單次 300 則上限影響
+  async function load(append = false) {
     const qs = new URLSearchParams(Object.entries({ ...f, days: String(f.days) }).filter(([, v]) => v));
     // 篩選條件寫回網址，不觸發重新整理
     if (/^#market\/industry/.test(location.hash)) history.replaceState(null, '', `#market/industry${qs.toString() ? `/${qs}` : ''}`);
+    const my = ++seq;
+    const offset = append ? data.items.length : 0;
     count.textContent = '載入中';
     try {
-      data = await api(`/api/radar/items?${qs}&limit=${shown}`);
+      const r = await api(`/api/radar/items?${qs}&limit=${PAGE}&offset=${offset}`);
+      if (my !== seq) return;
+      data = append ? { ...r, items: [...data.items, ...r.items] } : r;
       draw();
     } catch (e) {
+      if (my !== seq) return;
       console.error('產業雷達載入失敗', e);
       holder.replaceChildren(el('div', { class: 'notice error', role: 'alert' }, `載入失敗：${e.message}`));
     }

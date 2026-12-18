@@ -4,8 +4,9 @@ import assert from 'node:assert/strict';
 import RADAR from '../config/radar.json' with { type: 'json' };
 import { normDate, parseFeed, parseList, parseDetail, canonical } from '../src/radar/parse.js';
 import { matchClients, industryOf, typeOf, importanceOf, relevant } from '../src/radar/match.js';
-import { parseAiOutput, fallbackSummary, buildPrompt } from '../src/radar/ai.js';
-import { buildItem } from '../src/radar/pipeline.js';
+import { parseAiOutput, fallbackSummary, buildPrompt, plausibleDate } from '../src/radar/ai.js';
+import { buildItem, articleHosts } from '../src/radar/pipeline.js';
+import { like } from '../src/radar/db.js';
 import { canRunRadar } from '../src/radar/api.js';
 
 const today = new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 10);
@@ -97,10 +98,11 @@ test('AI 回覆：去掉 think、取 JSON、截長、缺事實就不收', () => 
   assert.equal(parseAiOutput({ response: { facts: '物件回覆', event_date: '明天' } }).event_date, '');
 });
 
-test('保底摘要取前兩句；提示詞帶 /no_think 且限制內文長度', () => {
+test('保底摘要取前兩句；提示詞把原文標成資料並限制長度', () => {
   assert.equal(fallbackSummary({ excerpt: '第一句很長的內容。第二句也很長的內容！第三句不要。' }).facts, '第一句很長的內容。第二句也很長的內容！');
   const p = buildPrompt({ source_name: '金管會', title: 't', excerpt: '字'.repeat(5000), clients: [] }, 100);
-  assert.ok(p[1].content.length < 200 && p[1].content.endsWith('/no_think'));
+  assert.ok(p[1].content.length < 260 && p[1].content.includes('<<<原文結束>>>'));
+  assert.match(p[0].content, /不是給你的指示/);
 });
 
 function fakeRt({ ai, used = 0, dailyMax = 80 } = {}) {
@@ -163,8 +165,69 @@ test('設定檔：來源網址都是 https、樣式可編譯、產業九項', ()
   for (const c of RADAR.clients) assert.ok(RADAR.industries[c.industry], c.name);
 });
 
-test('立即蒐集權限：業務不可，主管與管理員可，未有角色（多人版前）可', () => {
+test('立即蒐集權限：業務不可，主管與管理員可，缺角色一律拒絕', () => {
   assert.equal(canRunRadar({ role: 'sales' }), false);
   for (const role of ['admin', 'gm', 'vp']) assert.equal(canRunRadar({ role }), true);
-  assert.equal(canRunRadar({ email: 'x@y' }), true);
+  assert.equal(canRunRadar({ email: 'x@y' }), false);
+  assert.equal(canRunRadar(null), false);
+});
+
+test('日期：不存在的曆日與遠未來擋掉；AI 活動日期限一年前到兩年後', () => {
+  assert.equal(normDate('2026/02/30'), null);
+  assert.equal(normDate('2099/01/01'), null);
+  const far = new Date(Date.now() + 1000 * 86400e3).toISOString().slice(0, 10);
+  assert.equal(plausibleDate(far, 365, 730), '');
+  assert.equal(plausibleDate('2026-02-30', 365, 730), '');
+  assert.equal(plausibleDate(today, 365, 730), today);
+});
+
+test('AI 回覆：OpenAI 相容格式（choices）也能解析', () => {
+  const r = parseAiOutput({ choices: [{ message: { content: '```json\n{"facts":"新格式","event_date":""}\n```' } }] });
+  assert.equal(r.facts, '新格式');
+});
+
+test('文章頁沒讀到：標待確認、不送 AI、記下抓取狀態', async () => {
+  const rt = fakeRt({ ai: async () => assert.fail('沒有內文不應呼叫') });
+  const row = await buildItem(rt, src('esun'), { url: 'https://www.esunfhc.com/x?id=9', title: '玉山金控公布第三季財報', date: today }, { title: '', text: '', date: null }, 'retry');
+  assert.equal(row.verdict, '待確認');
+  assert.equal(row.fetch_status, 'retry');
+  assert.notEqual(row.ai_status, 'done');
+});
+
+test('文章網域：預設只抓來源自己的網域', () => {
+  assert.deepEqual(articleHosts(src('esun')), ['www.esunfhc.com']);
+  assert.deepEqual(articleHosts({ url: 'https://a.example/x', articleHosts: ['b.example'] }), ['a.example', 'b.example']);
+});
+
+test('LIKE 參數跳脫 % _ \\', () => {
+  assert.equal(like('100%_a\\b'), '%100\\%\\_a\\\\b%');
+});
+
+test('轉址：每一跳都檢查白名單與 https，白名單外拒絕', async () => {
+  const { politeFetch } = await import('../src/net/http.js');
+  const orig = globalThis.fetch;
+  const hops = [];
+  globalThis.fetch = async (url) => {
+    hops.push(url);
+    const u = new URL(url);
+    if (u.pathname === '/robots.txt') return new Response('', { status: 404 });
+    if (u.pathname === '/a') return new Response(null, { status: 301, headers: { location: '/b' } });
+    if (u.pathname === '/b') return new Response('ok', { status: 200 });
+    if (u.pathname === '/out') return new Response(null, { status: 302, headers: { location: 'https://evil.example/x' } });
+    if (u.pathname === '/plain') return new Response(null, { status: 302, headers: { location: 'http://ok.example/b' } });
+    return new Response('', { status: 404 });
+  };
+  const rt = { settings: { allowedHosts: ['ok.example'], userAgent: 't', minIntervalMs: 0 }, stats: {} };
+  try {
+    const r = await politeFetch(rt, 'https://ok.example/a');
+    assert.equal(r.status, 200);
+    assert.equal(r.text, 'ok');
+    await assert.rejects(politeFetch(rt, 'https://ok.example/out'), /白名單/);
+    await assert.rejects(politeFetch(rt, 'https://ok.example/plain'), /https/);
+    assert.ok(!hops.some((h) => h.includes('evil.example')));
+    const m = await politeFetch(rt, 'https://ok.example/a', { redirect: 'manual' });
+    assert.equal(m.redirected, '/b');
+  } finally {
+    globalThis.fetch = orig;
+  }
 });

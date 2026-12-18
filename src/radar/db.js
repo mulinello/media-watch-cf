@@ -7,10 +7,27 @@ const J = (s, d) => {
   }
 };
 const now = () => new Date().toISOString();
+// LIKE 參數：跳脫 \ % _ 後前後加 %，搭配 ESCAPE '\\'
+export const like = (s) => `%${String(s).replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
 
 export class RadarDB {
   constructor(d1) {
     this.d1 = d1;
+  }
+
+  /** id → { fetch_status, fetch_tries }；去重與重試判斷用 */
+  async fetchState(ids) {
+    const found = new Map();
+    for (let i = 0; i < ids.length; i += 90) {
+      const part = ids.slice(i, i + 90);
+      if (!part.length) continue;
+      const { results } = await this.d1
+        .prepare(`SELECT id, fetch_status, fetch_tries FROM radar_items WHERE id IN (${part.map(() => '?').join(',')})`)
+        .bind(...part)
+        .all();
+      for (const r of results) found.set(r.id, r);
+    }
+    return found;
   }
 
   async existingIds(ids) {
@@ -31,12 +48,14 @@ export class RadarDB {
         this.d1
           .prepare(
             `INSERT INTO radar_items (id, source_id, source_name, source_kind, url, title, date, event_date, industry, type, verdict, importance,
-               topic, clients, facts, evidence, inference, angle, questions, excerpt, ai_status, ai_model, first_seen, updated_at)
-             VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+               topic, clients, facts, evidence, inference, angle, questions, excerpt, ai_status, ai_model, first_seen, updated_at,
+               fetch_status, fetch_tries, ai_tries)
+             VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
              ON CONFLICT(id) DO UPDATE SET title=excluded.title, date=COALESCE(excluded.date, radar_items.date), event_date=excluded.event_date,
                industry=excluded.industry, type=excluded.type, verdict=excluded.verdict, importance=excluded.importance, topic=excluded.topic,
                clients=excluded.clients, facts=excluded.facts, evidence=excluded.evidence, inference=excluded.inference, angle=excluded.angle,
-               questions=excluded.questions, excerpt=excluded.excerpt, ai_status=excluded.ai_status, ai_model=excluded.ai_model, updated_at=excluded.updated_at`
+               questions=excluded.questions, excerpt=excluded.excerpt, ai_status=excluded.ai_status, ai_model=excluded.ai_model, updated_at=excluded.updated_at,
+               fetch_status=excluded.fetch_status, fetch_tries=excluded.fetch_tries, ai_tries=radar_items.ai_tries + excluded.ai_tries`
           )
           .bind(
             a.id,
@@ -62,7 +81,10 @@ export class RadarDB {
             a.ai_status,
             a.ai_model || '',
             a.first_seen || t,
-            t
+            t,
+            a.fetch_status || 'ok',
+            a.fetch_tries || 0,
+            a.ai_tries || 0
           )
       )
     );
@@ -82,16 +104,16 @@ export class RadarDB {
     if (type) add('type = ?', type);
     if (source) add('source_id = ?', source);
     if (client === '__any') add("clients <> '[]'");
-    else if (client) add('clients LIKE ?', `%${JSON.stringify(client)}%`);
-    if (clientsAny.length) add(`(${clientsAny.map(() => 'clients LIKE ?').join(' OR ')})`, ...clientsAny.map((c) => `%${JSON.stringify(c)}%`));
+    else if (client) add("clients LIKE ? ESCAPE '\\'", like(JSON.stringify(client)));
+    if (clientsAny.length) add(`(${clientsAny.map(() => "clients LIKE ? ESCAPE '\\'").join(' OR ')})`, ...clientsAny.map((c) => like(JSON.stringify(c))));
     if (q) {
       for (const w of q.split(/\s+/).filter(Boolean).slice(0, 5)) {
-        const p = `%${w.replace(/[%_]/g, '')}%`;
-        add('(title LIKE ? OR topic LIKE ? OR facts LIKE ? OR clients LIKE ? OR source_name LIKE ?)', p, p, p, p, p);
+        const p = like(w);
+        add("(title LIKE ? ESCAPE '\\' OR topic LIKE ? ESCAPE '\\' OR facts LIKE ? ESCAPE '\\' OR clients LIKE ? ESCAPE '\\' OR source_name LIKE ? ESCAPE '\\')", p, p, p, p, p);
       }
     }
     const sql = `SELECT id, source_id, source_name, source_kind, url, title, date, event_date, industry, type, verdict, importance, topic, clients,
-        facts, evidence, inference, angle, questions, ai_status, first_seen
+        facts, evidence, inference, angle, questions, ai_status, fetch_status, first_seen
       FROM radar_items WHERE ${where.join(' AND ')}
       ORDER BY COALESCE(date, substr(first_seen, 1, 10)) DESC, CASE importance WHEN '高' THEN 0 ELSE 1 END, first_seen DESC
       LIMIT ? OFFSET ?`;
@@ -159,9 +181,32 @@ export class RadarDB {
     return results;
   }
 
-  async pendingAi(limit) {
-    const { results } = await this.d1.prepare("SELECT * FROM radar_items WHERE ai_status = 'pending' ORDER BY first_seen DESC LIMIT ?").bind(limit).all();
+  /** 需要補摘要的：未完成、還留原文節錄、試不到 maxTries 次、在收錄期內；有客戶或重要性高的先做 */
+  async needsAi(limit, maxTries, windowDays) {
+    const since = new Date(Date.now() - windowDays * 86400e3).toISOString();
+    const { results } = await this.d1
+      .prepare(
+        `SELECT * FROM radar_items WHERE ai_status <> 'done' AND fetch_status = 'ok' AND length(excerpt) >= 40 AND ai_tries < ? AND first_seen >= ?
+         ORDER BY CASE WHEN clients <> '[]' OR importance = '高' THEN 0 ELSE 1 END, first_seen DESC LIMIT ?`
+      )
+      .bind(maxTries, since, limit)
+      .all();
     return results.map(row);
+  }
+
+  /** 寫回補摘要結果；完成時清掉原文節錄 */
+  async setAi(id, f) {
+    if (f.ai_status !== 'done') {
+      await this.d1.prepare("UPDATE radar_items SET ai_status = 'failed', ai_tries = ai_tries + 1, updated_at = ? WHERE id = ?").bind(now(), id).run();
+      return;
+    }
+    await this.d1
+      .prepare(
+        `UPDATE radar_items SET ai_status = 'done', ai_model = ?, topic = ?, facts = ?, evidence = ?, inference = ?, angle = ?, questions = ?,
+           event_date = ?, excerpt = '', ai_tries = ai_tries + 1, updated_at = ? WHERE id = ?`
+      )
+      .bind(f.ai_model, f.topic || '', f.facts || '', f.evidence || '', f.inference || '', f.angle || '', JSON.stringify(f.questions || []), f.event_date || null, now(), id)
+      .run();
   }
 
   async purge(retentionDays) {

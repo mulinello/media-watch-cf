@@ -17,14 +17,39 @@ export class Blocked extends Error {
 /**
  * @param {object} rt  執行環境：{ env, settings, stats, db }
  * @param {string} url
- * @param {object} o   { stopAt: RegExp, maxBytes, redirect, conditional: stateKey, ua, accept }
+ * @param {object} o   { stopAt: RegExp, maxBytes, redirect: 'manual' 時不跟轉址, conditional: stateKey, ua, accept }
  * @returns {Promise<{status:number, text:string, url:string, notModified?:boolean, redirected?:string}>}
  */
-export async function politeFetch(rt, url, o = {}) {
-  const { settings } = rt;
+const MAX_HOPS = 5;
+
+/** 協定與網域檢查；轉址的每一跳都要過 */
+export function assertAllowed(settings, url) {
   const u = new URL(url);
   if (u.protocol !== 'https:') throw new Error(`只允許 https：${url}`);
   if (!settings.allowedHosts.includes(u.hostname)) throw new Error(`網域不在白名單：${u.hostname}`);
+  return u;
+}
+
+/**
+ * 轉址不交給 fetch 自動跟：每一跳都重新檢查 https、白名單與 robots.txt，最多 5 跳。
+ * o.redirect === 'manual' 時維持舊行為，直接把 3xx 交回呼叫端。
+ */
+export async function politeFetch(rt, url, o = {}) {
+  if (o.redirect === 'manual') return fetchOnce(rt, url, o);
+  let cur = url;
+  for (let hop = 0; hop <= MAX_HOPS; hop++) {
+    const r = await fetchOnce(rt, cur, o);
+    if (r.redirected === undefined) return hop ? { ...r, finalUrl: cur } : r;
+    if (!r.redirected) return { status: r.status, text: '', url };
+    cur = new URL(r.redirected, cur).toString();
+    assertAllowed(rt.settings, cur);
+  }
+  throw new Error(`轉址超過 ${MAX_HOPS} 次：${url}`);
+}
+
+async function fetchOnce(rt, url, o) {
+  const { settings } = rt;
+  const u = assertAllowed(settings, url);
   if (!o.skipRobots && !(await robotsAllows(rt, u))) {
     rt.stats.robotsSkipped = (rt.stats.robotsSkipped || 0) + 1;
     return { status: 0, text: '', url, robots: true };
@@ -50,7 +75,7 @@ export async function politeFetch(rt, url, o = {}) {
   const timer = setTimeout(() => ac.abort(), settings.timeoutMs || 20000);
   const target = rt.rewrite ? rt.rewrite(url) : url;
   try {
-    const res = await fetch(target, { headers, redirect: o.redirect || 'follow', signal: ac.signal });
+    const res = await fetch(target, { headers, redirect: 'manual', signal: ac.signal });
     rt.stats.requests = (rt.stats.requests || 0) + 1;
     if (res.status === 304) return { status: 304, text: '', url, notModified: true };
     if (res.status >= 300 && res.status < 400) {
