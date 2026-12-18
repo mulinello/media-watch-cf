@@ -6,11 +6,13 @@ import { RadarDB } from './db.js';
 import { politeFetch } from '../net/http.js';
 import { idOf } from '../core/classify.js';
 import { deepMerge, today } from '../pipeline.js';
-import { parseFeed, parseList, parseDetail, canonical } from './parse.js';
+import { parseFeed, parseList, parseDetail, canonical, BAD_DATE } from './parse.js';
 import { matchClients, industryOf, typeOf, importanceOf, relevant, verdictOf } from './match.js';
 import { summarize, fallbackSummary } from './ai.js';
 
 const FETCH_MAX_TRIES = 3;
+// 下次蒐集可以再抓的狀態：retry（抓取暫時失敗）、recheck（日期不合理，之後重查）
+const RETRYABLE = ['retry', 'recheck'];
 /** 文章頁只抓來源自己的網域（config 可用 articleHosts 補列），列表裡指到別站的連結一律略過 */
 export const articleHosts = (src) => [...new Set([new URL(src.url).hostname, ...(src.articleHosts || [])].map((h) => h.toLowerCase()))];
 const onArticleHost = (src, url) => {
@@ -102,7 +104,7 @@ async function discover(env, { sourceId, day }) {
   const exist = await rt.rdb.fetchState(ids);
   let fresh = items.filter((_, k) => {
     const known = exist.get(ids[k]);
-    return !known || (known.fetch_status === 'retry' && known.fetch_tries < FETCH_MAX_TRIES);
+    return !known || (RETRYABLE.includes(known.fetch_status) && known.fetch_tries < FETCH_MAX_TRIES);
   });
   if (fresh.length > rt.cfg.perSourceMax) {
     rt.warn(`新網址 ${fresh.length} 篇，只處理最新 ${rt.cfg.perSourceMax} 篇`);
@@ -135,7 +137,7 @@ async function fetchChunk(env, { sourceId, day, items }) {
     seen.add(id);
     const prev = done.get(id);
     // 次數從資料庫讀；終止狀態或 retry 已達上限的直接跳過
-    if (prev && (prev.fetch_status !== 'retry' || prev.fetch_tries >= FETCH_MAX_TRIES)) {
+    if (prev && (!RETRYABLE.includes(prev.fetch_status) || prev.fetch_tries >= FETCH_MAX_TRIES)) {
       rt.stats.dup = (rt.stats.dup || 0) + 1;
       continue;
     }
@@ -147,7 +149,8 @@ async function fetchChunk(env, { sourceId, day, items }) {
       const r = await politeFetch(rt, item.url, { hosts: articleHosts(src) });
       if (r.robots) {
         rt.stats.robots = (rt.stats.robots || 0) + 1;
-        fetchStatus = 'robots'; // robots.txt 不允許：只留列表標題，之後不再抓
+        // 網站明確禁止：只留列表標題，之後不再抓；暫時取不到 robots.txt：下次再試
+        fetchStatus = r.robotsUnknown ? 'retry' : 'robots';
       } else if (r.status === 200) d = parseDetail(r.text, rt.cfg.ai.maxInputChars);
       else {
         // 5xx 下次再試；4xx 視為永久失敗，只留列表標題
@@ -168,10 +171,17 @@ async function fetchChunk(env, { sourceId, day, items }) {
     const tries = (prev?.fetch_tries || 0) + (fetchStatus === 'ok' ? 0 : 1);
     if (fetchStatus === 'retry' && tries >= FETCH_MAX_TRIES) fetchStatus = 'failed';
     // AI 呼叫前先把這一列（含 ai_tries + 1）寫入，萬一中途中斷，重送時不會再呼叫一次
+    rt.skipReason = '';
     const row = await buildItem(rt, src, item, d, fetchStatus, { aiTries: prev?.ai_tries || 0, beforeAi: (r) => rt.rdb.upsert([{ ...r, fetch_tries: tries }]) });
-    // 無關、太舊、日期不合理的留下 skip 標記（畫面不顯示），之後不再重抓
-    const out = row || tombstone(src, item, id);
-    out.fetch_tries = tries;
+    // 沒收的留標記（畫面不顯示）：無關、太舊永久略過；日期不合理（含遠未來）標 recheck，之後重查，最多 3 次
+    let out = row;
+    let outTries = tries;
+    if (!row) {
+      const recheck = rt.skipReason === 'baddate' && (prev?.fetch_tries || 0) + 1 < FETCH_MAX_TRIES;
+      out = tombstone(src, item, id, recheck ? 'recheck' : 'skip', rt.skipReason || 'irrelevant');
+      outTries = (prev?.fetch_tries || 0) + 1;
+    }
+    out.fetch_tries = outTries;
     // 逐則寫入：中途失敗重送時，已完成的不會重做
     await rt.rdb.upsert([out]);
     if (row) stored += 1;
@@ -182,7 +192,7 @@ async function fetchChunk(env, { sourceId, day, items }) {
   await rt.db.logRun(day, `radar:${sourceId}`, 'fetch', rt.stats, rt.warnings);
 }
 
-const tombstone = (src, item, id) => ({
+const tombstone = (src, item, id, status, reason) => ({
   id,
   source_id: src.id,
   source_name: src.name,
@@ -196,7 +206,8 @@ const tombstone = (src, item, id) => ({
   clients: [],
   questions: [],
   ai_status: 'skipped',
-  fetch_status: 'skip',
+  fetch_status: status,
+  note: reason, // irrelevant／old／baddate
 });
 
 /** 規則判定＋摘要，回傳要寫入的一列；與來源無關則回 null */
@@ -207,11 +218,18 @@ export async function buildItem(rt, src, item, d, fetchStatus = 'ok', { aiTries 
   const text = `${title} ${d.description || ''} ${d.text || item.summary || ''}`;
   if (!relevant(text, src, cfg)) {
     rt.stats.irrelevant = (rt.stats.irrelevant || 0) + 1;
+    rt.skipReason = 'irrelevant';
     return null;
   }
   const date = item.date || d.date || null;
+  if (date === BAD_DATE) {
+    rt.stats.badDate = (rt.stats.badDate || 0) + 1;
+    rt.skipReason = 'baddate';
+    return null;
+  }
   if (!inWindow(date, cfg.windowDays)) {
     rt.stats.old = (rt.stats.old || 0) + 1;
+    rt.skipReason = 'old';
     return null;
   }
   const clients = [...new Set([...(src.clients || []), ...matchClients(`${title} ${d.text || ''}`, cfg.clients)])];

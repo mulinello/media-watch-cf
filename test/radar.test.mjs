@@ -311,3 +311,52 @@ test('robots.txt：轉到白名單外或超過跳數當作不允許', async () =
     globalThis.fetch = orig;
   }
 });
+
+test('略過原因：無關、太舊、日期不合理分開記', async () => {
+  const rt = fakeRt();
+  await buildItem(rt, src('esun'), { url: 'https://www.esunfhc.com/x?id=21', title: 't', date: BAD_DATE }, detail);
+  assert.equal(rt.skipReason, 'baddate');
+  await buildItem(rt, src('esun'), { url: 'https://www.esunfhc.com/x?id=22', title: 't', date: '2020-01-01' }, detail);
+  assert.equal(rt.skipReason, 'old');
+  await buildItem(rt, src('moea'), { url: 'https://www.moea.gov.tw/x', title: '部長出席植樹', date: today }, { title: '', text: '植樹節活動', date: null });
+  assert.equal(rt.skipReason, 'irrelevant');
+});
+
+test('robots.txt 暫時取不到（5xx）與明確禁止分開', async () => {
+  const { politeFetch } = await import('../src/net/http.js');
+  const orig = globalThis.fetch;
+  globalThis.fetch = async (url) => {
+    const u = new URL(url);
+    if (u.hostname === 'down.example') return new Response('', { status: 503 });
+    if (u.pathname === '/robots.txt') return new Response('User-agent: *\nDisallow: /', { status: 200 });
+    return new Response('ok');
+  };
+  const rt = { settings: { allowedHosts: ['down.example', 'no.example'], userAgent: 't', minIntervalMs: 0 }, stats: {} };
+  try {
+    const a = await politeFetch(rt, 'https://down.example/a');
+    assert.equal(a.robots, true);
+    assert.equal(a.robotsUnknown, true);
+    const b = await politeFetch(rt, 'https://no.example/a');
+    assert.equal(b.robots, true);
+    assert.equal(b.robotsUnknown, false);
+  } finally {
+    globalThis.fetch = orig;
+  }
+});
+
+test('健康檢查：轉址被白名單擋下會列出原網址與目標', async () => {
+  const { healthIssues } = await import('../src/report.js');
+  const { politeFetch } = await import('../src/net/http.js');
+  const orig = globalThis.fetch;
+  globalThis.fetch = async (url) => (new URL(url).pathname === '/robots.txt' ? new Response('', { status: 404 }) : new Response(null, { status: 301, headers: { location: 'https://cdn.other.example/a' } }));
+  const rt = { settings: { allowedHosts: ['media.example'], userAgent: 't', minIntervalMs: 0 }, stats: {} };
+  try {
+    await assert.rejects(politeFetch(rt, 'https://media.example/a'), /白名單/);
+  } finally {
+    globalThis.fetch = orig;
+  }
+  assert.deepEqual(rt.stats.redirectBlocked, ['https://media.example/a → https://cdn.other.example/a']);
+  const day = '2026-12-18';
+  const issues = healthIssues([{ source: 'm', day, stage: 'fetch', at: new Date().toISOString(), stats: { items: 1, redirectBlocked: rt.stats.redirectBlocked } }], { sources: { m: { name: '某媒體', enabled: true } } }, [], { day });
+  assert.ok(issues.some((x) => x.includes('cdn.other.example')));
+});

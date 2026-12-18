@@ -49,13 +49,13 @@ export class RadarDB {
           .prepare(
             `INSERT INTO radar_items (id, source_id, source_name, source_kind, url, title, date, event_date, industry, type, verdict, importance,
                topic, clients, facts, evidence, inference, angle, questions, excerpt, ai_status, ai_model, first_seen, updated_at,
-               fetch_status, fetch_tries, ai_tries)
-             VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+               fetch_status, fetch_tries, ai_tries, note)
+             VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
              ON CONFLICT(id) DO UPDATE SET title=excluded.title, date=COALESCE(excluded.date, radar_items.date), event_date=excluded.event_date,
                industry=excluded.industry, type=excluded.type, verdict=excluded.verdict, importance=excluded.importance, topic=excluded.topic,
                clients=excluded.clients, facts=excluded.facts, evidence=excluded.evidence, inference=excluded.inference, angle=excluded.angle,
                questions=excluded.questions, excerpt=excluded.excerpt, ai_status=excluded.ai_status, ai_model=excluded.ai_model, updated_at=excluded.updated_at,
-               fetch_status=excluded.fetch_status, fetch_tries=excluded.fetch_tries, ai_tries=MAX(radar_items.ai_tries, excluded.ai_tries)`
+               fetch_status=excluded.fetch_status, fetch_tries=excluded.fetch_tries, ai_tries=MAX(radar_items.ai_tries, excluded.ai_tries), note=excluded.note`
           )
           .bind(
             a.id,
@@ -84,7 +84,8 @@ export class RadarDB {
             t,
             a.fetch_status || 'ok',
             a.fetch_tries || 0,
-            a.ai_tries || 0
+            a.ai_tries || 0,
+            a.note || ''
           )
       )
     );
@@ -93,7 +94,7 @@ export class RadarDB {
   /** 篩選查詢：days、industry、client、importance、type、q（標題、Topic、事實、客戶） */
   async list({ days = 30, industry, client, clientsAny = [], importance, type, source, q, limit = 200, offset = 0 } = {}) {
     const since = new Date(Date.now() + 8 * 3600e3 - days * 86400e3).toISOString().slice(0, 10);
-    const where = ["fetch_status <> 'skip'", 'COALESCE(date, substr(first_seen, 1, 10)) >= ?'];
+    const where = ["fetch_status NOT IN ('skip', 'recheck')", 'COALESCE(date, substr(first_seen, 1, 10)) >= ?'];
     const args = [since];
     const add = (cond, ...vals) => {
       where.push(cond);
@@ -115,7 +116,7 @@ export class RadarDB {
     const sql = `SELECT id, source_id, source_name, source_kind, url, title, date, event_date, industry, type, verdict, importance, topic, clients,
         facts, evidence, inference, angle, questions, ai_status, fetch_status, first_seen
       FROM radar_items WHERE ${where.join(' AND ')}
-      ORDER BY COALESCE(date, substr(first_seen, 1, 10)) DESC, CASE importance WHEN '高' THEN 0 ELSE 1 END, first_seen DESC
+      ORDER BY COALESCE(date, substr(first_seen, 1, 10)) DESC, CASE importance WHEN '高' THEN 0 ELSE 1 END, first_seen DESC, id
       LIMIT ? OFFSET ?`;
     const { results } = await this.d1.prepare(sql).bind(...args, limit, offset).all();
     const total = await this.d1.prepare(`SELECT COUNT(*) AS n FROM radar_items WHERE ${where.join(' AND ')}`).bind(...args).first();
@@ -123,7 +124,7 @@ export class RadarDB {
   }
 
   async get(id) {
-    const r = await this.d1.prepare("SELECT * FROM radar_items WHERE id = ? AND fetch_status <> 'skip'").bind(id).first();
+    const r = await this.d1.prepare("SELECT * FROM radar_items WHERE id = ? AND fetch_status NOT IN ('skip', 'recheck')").bind(id).first();
     if (!r) return null;
     delete r.excerpt;
     return row(r);
@@ -135,7 +136,7 @@ export class RadarDB {
     const { results } = await this.d1
       .prepare(
         `SELECT industry, COUNT(*) AS n, SUM(importance = '高') AS high, MAX(date) AS latest
-         FROM radar_items WHERE fetch_status <> 'skip' AND COALESCE(date, substr(first_seen, 1, 10)) >= ? GROUP BY industry`
+         FROM radar_items WHERE fetch_status NOT IN ('skip', 'recheck') AND COALESCE(date, substr(first_seen, 1, 10)) >= ? GROUP BY industry`
       )
       .bind(since)
       .all();
@@ -147,7 +148,7 @@ export class RadarDB {
     const since = new Date(Date.now() + 8 * 3600e3 - days * 86400e3).toISOString().slice(0, 10);
     const week = new Date(Date.now() + 8 * 3600e3 - weekDays * 86400e3).toISOString().slice(0, 10);
     const { results } = await this.d1
-      .prepare("SELECT COALESCE(date, substr(first_seen, 1, 10)) AS d, importance, clients, type FROM radar_items WHERE fetch_status <> 'skip' AND COALESCE(date, substr(first_seen, 1, 10)) >= ? LIMIT 5000")
+      .prepare("SELECT COALESCE(date, substr(first_seen, 1, 10)) AS d, importance, clients, type FROM radar_items WHERE fetch_status NOT IN ('skip', 'recheck') AND COALESCE(date, substr(first_seen, 1, 10)) >= ? LIMIT 5000")
       .bind(since)
       .all();
     const daily = {};
@@ -176,7 +177,7 @@ export class RadarDB {
 
   async sourceStats() {
     const { results } = await this.d1
-      .prepare("SELECT source_id, COUNT(*) AS n, MAX(date) AS latest, MAX(first_seen) AS last_seen FROM radar_items WHERE fetch_status <> 'skip' GROUP BY source_id")
+      .prepare("SELECT source_id, COUNT(*) AS n, MAX(date) AS latest, MAX(first_seen) AS last_seen FROM radar_items WHERE fetch_status NOT IN ('skip', 'recheck') GROUP BY source_id")
       .all();
     return results;
   }

@@ -38,6 +38,13 @@ export function allowedBy(rules, pathAndQuery) {
   return best ? best.allow : true;
 }
 
+/** 上一次 robotsAllows 對此網域的判斷：allow／deny（明確禁止或轉址不合規）／unknown（暫時取不到） */
+export function robotsState(u) {
+  const rec = mem.get(`robots:${u.hostname}`);
+  if (!rec) return 'unknown';
+  return rec.unknown ? 'unknown' : rec.deny ? 'deny' : 'allow';
+}
+
 export async function robotsAllows(rt, u) {
   const key = `robots:${u.hostname}`;
   let rec = mem.get(key);
@@ -54,19 +61,19 @@ export async function robotsAllows(rt, u) {
         if (res.status >= 300 && res.status < 400) {
           res.body?.cancel();
           const next = new URL(res.headers.get('location') || '', cur);
-          if (next.protocol !== 'https:' || (next.port && next.port !== '443') || next.username || !rt.settings.allowedHosts.includes(next.hostname.toLowerCase())) break;
+          if (next.protocol !== 'https:' || (next.port && next.port !== '443') || next.username || next.password || !rt.settings.allowedHosts.includes(next.hostname.toLowerCase())) break;
           cur = next.toString();
           continue;
         }
         settled = true;
         if (res.ok) rec.rules = parseRobots(await res.text());
-        else if (res.status >= 500) rec.deny = true;
+        else if (res.status >= 500) rec.deny = rec.unknown = true;
         else res.body?.cancel();
         break;
       }
       if (!settled) rec.deny = true;
     } catch {
-      rec.deny = true; // 連不上就當作今天不抓，明天再試
+      rec.deny = rec.unknown = true; // 連不上就當作今天不抓，明天再試（unknown：不是明確禁止）
     }
     mem.set(key, rec);
     if (rt.db) await rt.db.setState(key, rec);

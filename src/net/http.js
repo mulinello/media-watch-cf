@@ -1,7 +1,7 @@
 // 對外抓取：只連白名單網域、遵守 robots.txt、同站間隔、讀到需要的欄位就斷線。
 // 被擋（403／429／挑戰頁）一律停手，不重試、不偽裝。
 import { isChallenge } from '../core/parse.js';
-import { robotsAllows } from './robots.js';
+import { robotsAllows, robotsState } from './robots.js';
 
 const lastHit = new Map(); // host -> 上次請求時間（同一個 isolate 內有效）
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -51,8 +51,16 @@ export async function politeFetch(rt, url, o = {}) {
     if (r.redirected === undefined) return hop ? { ...r, url, finalUrl: cur } : r;
     if (o.redirect === 'error') throw new Error(`不接受轉址：${url}`);
     if (!r.redirected) return { status: r.status, text: '', url };
-    cur = new URL(r.redirected, cur).toString();
-    assertAllowed(rt.settings, cur, o.hosts);
+    const next = new URL(r.redirected, cur).toString();
+    try {
+      assertAllowed(rt.settings, next, o.hosts);
+    } catch (e) {
+      // 記進執行紀錄，健康檢查會列出原網址與轉址目標，合法的跨站轉址可據此補白名單
+      const list = (rt.stats.redirectBlocked ||= []);
+      if (list.length < 5) list.push(`${url} → ${next}`);
+      throw e;
+    }
+    cur = next;
   }
   throw new Error(`轉址超過 ${MAX_HOPS} 次：${url}`);
 }
@@ -62,7 +70,8 @@ async function fetchOnce(rt, url, o) {
   const u = assertAllowed(settings, url, o.hosts);
   if (!o.skipRobots && !(await robotsAllows(rt, u))) {
     rt.stats.robotsSkipped = (rt.stats.robotsSkipped || 0) + 1;
-    return { status: 0, text: '', url, robots: true };
+    // robotsUnknown：暫時取不到 robots.txt（網路錯誤、5xx），不是網站明確禁止
+    return { status: 0, text: '', url, robots: true, robotsUnknown: robotsState(u) === 'unknown' };
   }
   // 同站間隔：預設 1 秒，加 0～300 ms 抖動，避免整齊的機器節奏
   const gap = (settings.minIntervalMs ?? 1000) + Math.floor(Math.random() * 300);
