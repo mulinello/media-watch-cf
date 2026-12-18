@@ -64,6 +64,7 @@ export default async function radar(ctx = {}) {
       ...section('提案切角', it.angle),
       ...(it.questions?.length ? [el('dt', { class: 'label' }, '拜訪可問'), el('dd', {}, el('ul', { class: 'plain' }, ...it.questions.map((q) => el('li', {}, q))))] : []),
       ...section('活動／重要日期', it.event_date),
+      ...section('類型與判定', [it.type, it.verdict, it.source_name].filter(Boolean).join('｜')),
       it.ai_status === 'done' ? null : el('dd', { class: 'label' }, it.ai_status === 'failed' ? '自動摘要失敗，以上為原文前段。' : '尚未做自動摘要，以上為原文前段。')
     );
 
@@ -75,7 +76,7 @@ export default async function radar(ctx = {}) {
       return;
     }
     btn.setAttribute('aria-expanded', 'true');
-    row.after(el('tr', { class: 'detail' }, el('td', { colspan: '7' }, detail(it))));
+    row.after(el('tr', { class: 'detail' }, el('td', { colspan: '4' }, detail(it))));
   };
 
   let data = { items: [], total: 0 };
@@ -91,18 +92,24 @@ export default async function radar(ctx = {}) {
         'tr',
         {},
         td('日期', el('span', { class: 'num' }, fmtDate(it.date || it.first_seen)), 'nowrap'),
-        td('重要性', it.importance === '高' ? el('span', { class: 'tag exec' }, '高') : el('span', { class: 'label' }, '一般'), 'nowrap'),
-        td('情報', [el('a', { href: safeUrl(it.url), target: '_blank', rel: 'noopener noreferrer' }, it.title), el('span', { class: 'why' }, [it.topic, it.type, it.verdict].filter(Boolean).join('｜'))], 'title'),
+        td(
+          '情報',
+          [
+            it.importance === '高' ? el('span', { class: 'tag exec', title: '重要性高' }, '高') : null,
+            it.importance === '高' ? ' ' : null,
+            el('a', { href: safeUrl(it.url), target: '_blank', rel: 'noopener noreferrer' }, it.title),
+            el('span', { class: 'why' }, [it.source_name, (it.clients || []).filter((c) => c !== it.source_name).join('、')].filter(Boolean).join('｜')),
+          ],
+          'title'
+        ),
         td('產業', it.industry || '—', 'nowrap'),
-        td('客戶', (it.clients || []).join('、') || '—'),
-        td('來源', it.source_name, 'nowrap'),
         td(null, more, 'actions')
       );
       more.addEventListener('click', () => toggle(it, more, tr));
       return tr;
     });
     const moreBtn = data.total > data.items.length ? el('button', { type: 'button', class: 'btn more', onclick: () => ((shown += PAGE), load()) }, `再顯示 ${Math.min(PAGE, data.total - data.items.length)} 則`) : null;
-    holder.replaceChildren(...[table(['日期', '重要性', '情報', '產業', '客戶', '來源', ''], rows), moreBtn].filter(Boolean));
+    holder.replaceChildren(...[table(['日期', '情報', '產業', ''], rows), moreBtn].filter(Boolean));
   };
 
   async function load() {
@@ -148,5 +155,8 @@ export default async function radar(ctx = {}) {
   );
 
   await load();
-  return el('div', {}, el('div', { class: 'filters' }, dayBar, fInd, fClient, fImp, fType, fQ, count), status, holder);
+  // 常用篩選（期間、產業、搜尋）放外面；客戶、重要性、類型與來源狀態預設收合
+  const extra = [f.client, f.importance, f.type].filter(Boolean).length;
+  const extraBox = el('details', { open: extra ? true : null }, el('summary', { class: 'label' }, '更多篩選與來源狀態'), el('div', { class: 'filters' }, fClient, fImp, fType), status);
+  return el('div', {}, el('div', { class: 'filters' }, dayBar, fInd, fQ, count), extraBox, holder);
 }
