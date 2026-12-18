@@ -3,7 +3,12 @@
 // 篩選條件寫在網址 #market/industry/<查詢字串>，可直接分享給同事。
 import { el, td, table, safeUrl, fmtDate, empty, icon } from '../dom.js';
 import { api } from '../api.js';
-import { barList, sparkline, countUp } from '../charts.js';
+import { barList, sparkline, countUp, reducedMotion } from '../charts.js';
+
+// 動態：Web Animations API，不需另寫 CSS；使用者關閉動態效果時略過
+const motion = (node, frames, o) => (reducedMotion() || !node.animate ? null : node.animate(frames, { duration: 220, easing: 'cubic-bezier(.2,.7,.3,1)', fill: 'backwards', ...o }));
+// 拖放：情報列可拖到其他頁面的放置區（例如提案），資料格式 application/x-radar-item（JSON）
+export const RADAR_DRAG_TYPE = 'application/x-radar-item';
 
 // 類型圖示：與 dom.js icon() 同規格（16×16、1.5 線寬、currentColor），只在這一頁用
 const NS = 'http://www.w3.org/2000/svg';
@@ -99,12 +104,16 @@ export default async function radar(ctx = {}) {
   const toggle = (it, btn, row) => {
     const next = row.nextElementSibling;
     if (next?.classList.contains('detail')) {
-      next.remove();
       btn.setAttribute('aria-expanded', 'false');
+      const a = motion(next, [{ opacity: 1 }, { opacity: 0 }], { duration: 150, fill: 'forwards' });
+      if (a) a.onfinish = () => next.remove();
+      else next.remove();
       return;
     }
     btn.setAttribute('aria-expanded', 'true');
-    row.after(el('tr', { class: 'detail' }, el('td', { colspan: '4' }, detail(it))));
+    const box = detail(it);
+    row.after(el('tr', { class: 'detail' }, el('td', { colspan: '4' }, box)));
+    motion(box, [{ opacity: 0, transform: 'translateY(-6px)' }, { opacity: 1, transform: 'none' }]);
   };
 
   let data = { items: [], total: 0 };
@@ -136,10 +145,26 @@ export default async function radar(ctx = {}) {
         td(null, more, 'actions')
       );
       more.addEventListener('click', () => toggle(it, more, tr));
+      // 手指操作：點整列任一處（連結以外）就展開，不必瞄準小按鈕
+      tr.addEventListener('click', (e) => {
+        if (e.target.closest('a, button')) return;
+        toggle(it, more, tr);
+      });
+      tr.style.cursor = 'pointer';
+      // 拖放：桌機可把情報拖到提案等放置區
+      tr.draggable = true;
+      tr.addEventListener('dragstart', (e) => {
+        e.dataTransfer.effectAllowed = 'copy';
+        e.dataTransfer.setData(RADAR_DRAG_TYPE, JSON.stringify({ id: it.id, title: it.title, url: it.url, clients: it.clients, industry: it.industry, topic: it.topic, date: it.date }));
+        e.dataTransfer.setData('text/uri-list', it.url);
+        e.dataTransfer.setData('text/plain', `${it.title}\n${it.url}`);
+      });
       return tr;
     });
     const moreBtn = data.total > data.items.length ? el('button', { type: 'button', class: 'btn more', onclick: () => ((shown += PAGE), load()) }, `再顯示 ${Math.min(PAGE, data.total - data.items.length)} 則`) : null;
     holder.replaceChildren(...[table(['日期', '情報', '產業', ''], rows), moreBtn].filter(Boolean));
+    // 列表依序淡入，前 12 列錯開出場
+    rows.slice(0, 12).forEach((tr, i) => motion(tr, [{ opacity: 0, transform: 'translateY(4px)' }, { opacity: 1, transform: 'none' }], { delay: i * 30 }));
   };
 
   async function load() {
