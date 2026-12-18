@@ -10,6 +10,8 @@ import { finalize, summary, overview } from './report.js';
 import SETTINGS from '../config/settings.json' with { type: 'json' };
 import { validateClients, clean, cleanDay, cleanUrl, cleanText, cleanEmail, oneOf } from './validate.js';
 import { csvCell } from './core/csv.js';
+import { radarApi } from './radar/api.js';
+import { startRadar, handleRadar } from './radar/pipeline.js';
 
 const SEC = {
   'x-content-type-options': 'nosniff',
@@ -324,6 +326,8 @@ async function api(req, env, url, a) {
   const db = new DB(env.DB);
   const p = url.pathname;
   const m = req.method;
+  const radar = await radarApi(req, env, url, { json, readJson, user: a });
+  if (radar) return radar;
   const team = await teamApi(req, env, url, a, db);
   if (team) return team;
   // 以下為改版前的端點；會改到全隊資料的操作要編輯或管理者權限
@@ -514,7 +518,9 @@ export default {
 
   async scheduled(event, env, ctx) {
     // wrangler.jsonc：01:00 UTC（台北 09:00）掃描，04:00 UTC（台北 12:00）收尾與推播
+    // 00:30 UTC（台北 08:30）產業雷達
     if (event.cron === env.CRON_FINALIZE) ctx.waitUntil(finalize(env));
+    else if (event.cron === env.CRON_RADAR) ctx.waitUntil(startRadar(env));
     else ctx.waitUntil(startScan(env));
   },
 
@@ -524,6 +530,7 @@ export default {
         if (msg.body.type === 'discover') await handleDiscover(env, msg.body);
         else if (msg.body.type === 'fetch') await handleFetch(env, msg.body);
         else if (msg.body.type === 'reclassify') await handleReclassify(env, msg.body);
+        else if (msg.body.type?.startsWith('radar-')) await handleRadar(env, msg.body);
         msg.ack();
       } catch (e) {
         console.error(e);

@@ -14,6 +14,7 @@ cron 01:00 UTC ─► 佇列 discover（每家一則）─► sources/*.discover
 佇列 fetch ─► sources/*.fetch() 讀到作者欄；作者不認得才續讀內文 ─► classify() ─► D1 articles＋ledger（廣告主帳本）
 佇列 reclassify ─► 每批 25 篇全庫重判（客戶名單存檔或手動觸發）
 cron 04:00 UTC ─► report.finalize()：自動歸類常見作者、清過期資料、日報、LINE
+cron 00:30 UTC ─► 產業雷達 radar-discover（每個來源一則）─► radar-fetch：讀文章頁、規則判定、Workers AI 摘要 ─► D1 radar_items
 HTTP /api/* ─► auth.js（Cloudflare Access 或 ADMIN_TOKEN）─► index.js 路由
 ```
 
@@ -28,6 +29,7 @@ HTTP /api/* ─► auth.js（Cloudflare Access 或 ADMIN_TOKEN）─► index.js
 | `src/pipeline.js` | 佇列流程與設定覆寫（D1 `state.settings` 可蓋過 `config/settings.json`） |
 | `src/db.js` | D1 存取，全部參數綁定。`ledger` 表永久保存（不隨文章 45 天刪除） |
 | `src/report.js` | 收尾、日報、`healthIssues()` 健康檢查（清單 0 篇、批次未完成、失敗率、連續無收錄） |
+| `src/radar/` | 產業雷達：`parse.js`（RSS、列表頁、文章頁）、`match.js`（客戶、產業、重要性，規則決定）、`ai.js`（Workers AI 摘要與保底）、`pipeline.js`、`api.js`（/api/radar/*）。來源、產業關鍵字、重點客戶、AI 上限在 `config/radar.json`，D1 `state.radar:settings` 可覆寫 |
 | `src/auth.js`、`src/validate.js` | 存取控制與輸入驗證 |
 | `public/` | 儀表板（純 JS 模組，無框架）。色彩字級只寫在 `tokens.css`；各分頁在 `public/js/views/`。設計檔在 Figma，節點對照與改稿規則見 `docs/設計檔對照.md` |
 
@@ -41,6 +43,7 @@ HTTP /api/* ─► auth.js（Cloudflare Access 或 ADMIN_TOKEN）─► index.js
 4-2. 多人使用與權限（migration 0003）：角色由高到低為 admin（系統管理員，可多人）、gm（總經理，看全部）、vp（副總經理，綁部門，只看本部門業務）、sales（業務，只看自己）。後端每個端點用 `can(a, need)` 與 `scopeOf(a, db)` 檢查，前端 `public/js/me.js` 只決定按鈕要不要出現。帳號由系統管理員管理；總經理、副總經理也可在帳號頁新增與調整業務（副總經理限本部門）。`ADMIN_EMAILS` 裡的帳號永遠是系統管理員、不能被降級或停用。逐筆使用紀錄（`audit` 表，`/api/audit`）只有系統管理員看得到；筆記內容不得寫進紀錄。新增會被使用者觸發的端點時，GET 加到 `VIEW_ACTIONS`，寫入動作呼叫 `db.audit()`，並在 `public/js/views/usage-labels.js` 補中文名稱。
 4-3. 禁止爬蟲：`/robots.txt` 回 `Disallow: /`，所有回應帶 `X-Robots-Tag: noindex`；不要拿掉。
 5. 改判定規則要同步加測試到 `test/classify.test.mjs`；改到「開頁才拿得到的欄位」時，既有資料需要重判（作者歸類 API 會自動重判該作者）。
+5-1. 產業雷達只收官方或已確認可用的公開來源；新增來源要先看 robots.txt 與使用條款（中央社 RSS 限非商業使用，未授權前不啟用）。客戶由規則比對，不讓 AI 認客戶；AI 每日上限 `ai.dailyMax`，摘要完成即清掉內文節錄。
 6. 不把 `config/clients.json`、D1 匯出檔或 `/api/data` 整包讀進 AI 對話。要了解現況，呼叫 `GET /api/summary`（50 行以內純文字）。
 
 ## 指令
