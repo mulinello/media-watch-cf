@@ -11,10 +11,7 @@
 .search-form .filters { margin: var(--sp-2) 0 0; }
 .search-form select, .search-form input { min-width: 0; }
 .search-form input { flex: 1 1 200px; }
-@media (max-width: 767px) {
-  .search-page .seg { flex-wrap: wrap; }
-  .search-page .filters .search-short { flex: 1 1 45%; }
-}
+
 
 .search-link { all: unset; cursor: pointer; display: inline-flex; align-items: center; gap: var(--sp-1); font-size: var(--text-label); color: var(--c-accent); }
 .search-link:hover { text-decoration: underline; }
@@ -22,8 +19,37 @@
 .search-more { padding: var(--sp-3) var(--sp-4) var(--sp-1); background: var(--c-surface); border-left: 3px solid var(--c-line-strong); margin-bottom: var(--sp-3); }
 .search-status { margin-bottom: var(--sp-2); }
 .search-table td.actions { width: 1%; }
-.search-toggle { font-size: var(--text-body); color: var(--c-muted); }
-.search-table td:first-child { width: 1%; }
+.search-toggle { color: var(--c-muted); }
+.search-table tr.search-row td:first-child { width: 1%; }
 .search-detail { padding: var(--sp-1) 0; }
 .search-line { margin: 0 0 var(--sp-1); color: var(--c-text); }
 .search-line .label { display: inline-block; min-width: 64px; }
+
+/* 手機：篩選按鈕排成等寬格、不靠換行碎裂；結果改卡片，判定與動作同一行、標題在下，展開內容接在同一張卡內 */
+@media (max-width: 767px) {
+  .search-page .seg { display: grid; width: 100%; }
+  .search-page .seg button { text-align: center; padding: 6px var(--sp-1); height: auto; min-height: 34px; line-height: 1.35; box-sizing: border-box; border-left: 1px solid var(--c-line); }
+  .search-k { display: none; }
+  .search-seg-verdict { grid-template-columns: repeat(2, 1fr); }
+  .search-seg-verdict button:nth-child(odd) { border-left: 0; }
+  .search-seg-verdict button:nth-child(n + 3) { border-top: 1px solid var(--c-line); }
+  .search-seg-range { grid-template-columns: repeat(5, 1fr); }
+  .search-seg-range button:first-child, .search-seg-media button:first-child { border-left: 0; }
+  .search-seg-media { grid-template-columns: repeat(3, 1fr); }
+  .search-seg-media button:nth-child(3n + 1) { border-left: 0; }
+  .search-seg-media button:nth-child(n + 4) { border-top: 1px solid var(--c-line); }
+  .search-main .spacer { display: none; }
+  .search-main .btn { width: 100%; justify-content: center; }
+  .search-page .filters .search-short { flex: 1 1 45%; }
+  .search-page .filters select { flex: 1 1 45%; }
+  .search-table tr.search-row { display: grid; grid-template-columns: 1fr auto; align-items: center; padding: var(--sp-3) 0 var(--sp-2); }
+  .search-table tr.search-row td { padding: 0 var(--sp-3); background: transparent; }
+  .search-table tr.search-row td:nth-child(1) { grid-column: 1; grid-row: 1; width: auto; }
+  .search-table tr.search-row td:nth-child(3) { grid-column: 2; grid-row: 1; }
+  .search-table tr.search-row td:nth-child(2) { grid-column: 1 / -1; grid-row: 2; margin-top: var(--sp-1); }
+  .search-table tr.search-row:has(+ tr.search-detail-row:not([hidden])) { border-bottom: 0; padding-bottom: 0; }
+  .search-table tr.search-detail-row td { background: var(--c-surface); padding: var(--sp-2) var(--sp-3) var(--sp-3); }
+  .search-table .icon-btn { width: 44px; height: 44px; }
+  .search-line .label { min-width: 0; margin-right: var(--sp-1); }
+  .search-form .filters > * { flex: 1 1 100%; }
+}

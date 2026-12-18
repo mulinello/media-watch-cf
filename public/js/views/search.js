@@ -6,12 +6,30 @@ import { api } from '../api.js';
 
 const DEFAULT_VERDICTS = ['sponsored', 'exec', 'suspect'];
 const RANGES = [
-  ['30', '近 30 天'],
-  ['90', '近 90 天'],
-  ['365', '近一年'],
+  ['30', '30 天'],
+  ['90', '90 天'],
+  ['365', '一年'],
   ['', '全部'],
 ];
 const twDay = (back = 0) => new Date(Date.now() + 8 * 3600e3 - back * 86400e3).toISOString().slice(0, 10);
+
+// 展開鈕的上下箭頭：inline SVG、兩個圖層切換（不換字，按鈕不會跳）
+function chevron(up) {
+  const NS = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(NS, 'svg');
+  svg.setAttribute('viewBox', '0 0 16 16');
+  svg.setAttribute('class', `i ${up ? 'on' : 'off'}`);
+  svg.setAttribute('aria-hidden', 'true');
+  const path = document.createElementNS(NS, 'path');
+  path.setAttribute('d', up ? 'M4 10l4-4 4 4' : 'M4 6l4 4 4-4');
+  path.setAttribute('fill', 'none');
+  path.setAttribute('stroke', 'currentColor');
+  path.setAttribute('stroke-width', '1.5');
+  path.setAttribute('stroke-linecap', 'round');
+  path.setAttribute('stroke-linejoin', 'round');
+  svg.append(path);
+  return svg;
+}
 
 function loadCss() {
   if (document.querySelector('link[data-search-css]')) return;
@@ -101,9 +119,9 @@ export default async function search(ctx = {}) {
   const title = el('h2', {}, '搜尋競媒廣編');
   const qInput = el('input', { type: 'search', class: 'search-q', value: s.q, placeholder: '關鍵字，例：全聯 永續、國泰 OR 富邦、台電 -核電', 'aria-label': '搜尋關鍵字' });
   const help = el('p', { class: 'label search-help', hidden: true }, '空白分隔表示都要有；OR 表示其一；詞前加 - 排除；"引號" 內為完整片語。搜尋範圍：標題、摘要、作者、廣告主、客戶、產業。');
-  const mediaSeg = el('div', { class: 'seg', role: 'group', 'aria-label': '媒體（可複選）' });
-  const verdictSeg = el('div', { class: 'seg', role: 'group', 'aria-label': '判定（可複選）' });
-  const rangeSeg = el('div', { class: 'seg', role: 'group', 'aria-label': '期間' });
+  const mediaSeg = el('div', { class: 'seg search-seg-media', role: 'group', 'aria-label': '媒體（可複選）' });
+  const verdictSeg = el('div', { class: 'seg search-seg-verdict', role: 'group', 'aria-label': '判定（可複選）' });
+  const rangeSeg = el('div', { class: 'seg search-seg-range', role: 'group', 'aria-label': '期間' });
   const dates = el('span', { class: 'search-dates' });
   const opt = (v, t, sel) => el('option', { value: v, selected: sel === v ? true : null }, t);
   const fInd = el('select', { 'aria-label': '產業' }, opt('', '全部產業', s.industry), ...industries.map((i) => opt(i, i, s.industry)));
@@ -250,10 +268,10 @@ export default async function search(ctx = {}) {
   // 一列只放判定、標題、媒體日期與廣告主；摘要、判定依據、作者、產業客戶、更正與提案收在「展開」
   function row(h, terms) {
     const adv = (h.advertisers || []).map((a) => a.name);
-    const openBtn = el('button', { type: 'button', class: 'icon-btn search-toggle', 'aria-expanded': 'false', 'aria-label': `展開：${h.title}` }, '▾');
+    const openBtn = el('button', { type: 'button', class: 'icon-btn search-toggle', 'aria-expanded': 'false', 'aria-pressed': 'false', 'aria-label': `展開詳情：${h.title}` }, chevron(false), chevron(true));
     const tr = el(
       'tr',
-      {},
+      { class: 'search-row' },
       td(null, [tag(h.verdict), h.override ? el('span', { class: 'search-manual' }, '人工') : null], 'nowrap'),
       td(
         null,
@@ -265,12 +283,12 @@ export default async function search(ctx = {}) {
       ),
       td(null, [star(h), openBtn], 'actions')
     );
-    const detail = el('tr', { class: 'detail', hidden: true });
+    const detail = el('tr', { class: 'detail search-detail-row', hidden: true });
     openBtn.addEventListener('click', () => {
       const open = detail.hidden;
       detail.hidden = !open;
       openBtn.setAttribute('aria-expanded', String(open));
-      openBtn.textContent = open ? '▴' : '▾';
+      openBtn.setAttribute('aria-pressed', String(open));
       if (open && !detail.firstChild) detail.append(el('td', { colspan: '3' }, details(h, terms)));
     });
     return [tr, detail];
@@ -282,7 +300,7 @@ export default async function search(ctx = {}) {
     const formBox = el('div');
     const fix = el('button', { type: 'button', class: 'btn' }, '更正判定');
     fix.addEventListener('click', () => {
-      fix.hidden = true;
+      fix.remove();
       formBox.replaceChildren(overrideForm(h, () => run()));
     });
     return el(
@@ -331,7 +349,7 @@ export default async function search(ctx = {}) {
     title,
     el('div', { class: 'filters' }, qInput, helpBtn),
     help,
-    el('div', { class: 'filters' }, verdictSeg, rangeSeg, dates, el('span', { class: 'spacer' }), moreBtn),
+    el('div', { class: 'filters search-main' }, verdictSeg, rangeSeg, dates, el('span', { class: 'spacer' }), moreBtn),
     more,
     el('div', { class: 'filters search-status' }, status, el('span', { class: 'spacer' }), csv),
     results
