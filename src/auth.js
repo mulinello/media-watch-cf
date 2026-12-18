@@ -73,12 +73,17 @@ export function forgetUser(email) {
   userCache.delete(String(email || '').toLowerCase());
 }
 
-/** email → { email, name, role } 或 { status, error }。查 D1，結果快取 30 秒 */
-export async function resolveUser(email, env) {
+let legacyClaimed = false;
+
+/**
+ * email → { email, name, role } 或 { status, error }。查 D1。
+ * 讀取用 30 秒快取；fresh＝true（寫入與管理端點）一律重查，停用或降級立即生效。
+ */
+export async function resolveUser(email, env, { fresh = false } = {}) {
   const e = String(email || '').toLowerCase();
   if (!e) return { status: 401, error: '登入資訊無效' };
   const hit = userCache.get(e);
-  if (hit && Date.now() - hit.at < 30e3) return hit.u;
+  if (!fresh && hit && Date.now() - hit.at < 30e3) return hit.u;
   const isOwner = emailAllowed(e, env.ADMIN_EMAILS || '') && !!env.ADMIN_EMAILS;
   let u;
   if (!env.DB) {
@@ -91,10 +96,12 @@ export async function resolveUser(email, env) {
           `INSERT INTO users (email, name, role, status, created_at, created_by) VALUES (?, '', 'admin', 'active', ?, 'ADMIN_EMAILS')
            ON CONFLICT(email) DO UPDATE SET role = 'admin', status = 'active'`
         ).bind(e, new Date().toISOString()).run();
-        // 改版前的共用收藏交給系統擁有者（ADMIN_EMAILS 第一位）
-        if (e === String(env.ADMIN_EMAILS).split(',')[0].trim().toLowerCase())
-          await env.DB.prepare("UPDATE OR IGNORE user_saved SET user_email = ? WHERE user_email = '*legacy*'").bind(e).run();
         row = { email: e, name: row?.name || '', role: 'admin', dept: row?.dept || null, status: 'active' };
+      }
+      // 改版前的共用收藏交給系統擁有者（ADMIN_EMAILS 第一位）。冪等，每個 isolate 只跑一次
+      if (!legacyClaimed && e === String(env.ADMIN_EMAILS).split(',')[0].trim().toLowerCase()) {
+        await env.DB.prepare("UPDATE OR IGNORE user_saved SET user_email = ? WHERE user_email = '*legacy*'").bind(e).run();
+        legacyClaimed = true;
       }
     } else if (!row && env.ALLOWED_EMAILS && emailAllowed(e, env.ALLOWED_EMAILS)) {
       await env.DB.prepare("INSERT OR IGNORE INTO users (email, name, role, status, created_at, created_by) VALUES (?, '', 'sales', 'active', ?, 'ALLOWED_EMAILS')")
@@ -110,8 +117,8 @@ export async function resolveUser(email, env) {
   return u;
 }
 
-async function withRole(email, via, env) {
-  const u = await resolveUser(email, env);
+async function withRole(email, via, env, opt) {
+  const u = await resolveUser(email, env, opt);
   if (!u.email) return u;
   return { user: u.email, name: u.name, role: u.role, dept: u.dept, via };
 }
@@ -134,18 +141,24 @@ export async function authenticatePage(req, env) {
 }
 
 /** 本機開發專用：DEV=1 且連線來自 localhost 才生效，正式網址不可能符合 */
-function devUser(req, env) {
-  if (env.DEV !== '1' || !env.DEV_AUTH_EMAIL) return null;
+function devUser(req, env, opt) {
+  if (env.DEV !== '1') return null;
   const host = new URL(req.url).hostname;
   if (host !== 'localhost' && host !== '127.0.0.1') return null;
+  // DEV_ROLE=header：端到端測試用，以 x-dev-email 指定帳號、照資料庫角色登入（各角色權限測試）。沒帶就走一般驗證
+  if (env.DEV_ROLE === 'header') {
+    const e = req.headers.get('x-dev-email');
+    return e ? withRole(e, 'dev', env, opt) : null;
+  }
+  if (!env.DEV_AUTH_EMAIL) return null;
   // DEV_ROLE=db：照資料庫裡的帳號角色登入（測試主管、業務權限用）
-  if (env.DEV_ROLE === 'db') return withRole(env.DEV_AUTH_EMAIL, 'dev', env);
+  if (env.DEV_ROLE === 'db') return withRole(env.DEV_AUTH_EMAIL, 'dev', env, opt);
   return { user: env.DEV_AUTH_EMAIL, name: '本機開發', role: env.DEV_ROLE || 'admin', via: 'dev' };
 }
 
-/** 回傳 { user } 或 { status, error } */
-export async function authenticate(req, env) {
-  const dev = await devUser(req, env);
+/** 回傳 { user } 或 { status, error }。opt.fresh：不用帳號快取 */
+export async function authenticate(req, env, opt = {}) {
+  const dev = await devUser(req, env, opt);
   if (dev) return dev;
   const accessOn = env.ACCESS_TEAM_DOMAIN && env.ACCESS_AUD;
   const tokenOn = env.ADMIN_TOKEN && env.ADMIN_TOKEN.length >= 32;
@@ -154,7 +167,7 @@ export async function authenticate(req, env) {
   if (accessOn && jwt) {
     try {
       const user = await verifyAccessJwt(jwt, env);
-      if (user) return await withRole(user, 'access', env);
+      if (user) return await withRole(user, 'access', env, opt);
     } catch {
       /* 落到下一種方式 */
     }

@@ -20,6 +20,8 @@ const f = { q: '', tier: 'key', industry: '', dept: '', unassigned: false };
 const short = (u) => u.name || u.email.split('@')[0];
 
 export default async function assign() {
+  // 記一次「打開客戶指派頁」；資料 API 本身不記瀏覽（首頁也會預載）
+  api('/api/event', { page: 'assignments' }).catch(() => {});
   const root = el('div');
   await draw(root);
   return root;

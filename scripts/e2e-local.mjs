@@ -37,7 +37,7 @@ fs.writeFileSync('.wrangler/radar-override.sql', `INSERT INTO state (key, value,
 wr('d1', 'execute', 'media-watch', '--local', '--file', '.wrangler/radar-override.sql');
 
 const dev = spawn('npx', ['wrangler', 'dev', '-c', 'wrangler.e2e.jsonc', '--persist-to', persist, '--port', String(PORT), '--test-scheduled',
-  '--var', 'DEV:1', '--var', 'DEV_FETCH_ORIGIN:http://127.0.0.1:8788', '--var', `ADMIN_TOKEN:${TOKEN}`], { env, stdio: ['ignore', 'pipe', 'pipe'], detached: true });
+  '--var', 'DEV:1', '--var', 'DEV_FETCH_ORIGIN:http://127.0.0.1:8788', '--var', `ADMIN_TOKEN:${TOKEN}`, '--var', 'DEV_ROLE:header'], { env, stdio: ['ignore', 'pipe', 'pipe'], detached: true });
 let log = '';
 dev.stdout.on('data', (d) => (log += d));
 dev.stderr.on('data', (d) => (log += d));
@@ -200,6 +200,62 @@ try {
   const usage = await (await get('/api/usage?days=7')).json();
   assert.ok(usage.people.some((x) => x.email === 'sales@example.com') && usage.canSeeLog);
   assert.match(await (await get('/api/audit.csv')).text(), /client\.assign|指派客戶/);
+
+  // 10. 各角色拒絕測試（DEV_ROLE=header：以 x-dev-email 指定帳號，照資料庫角色）
+  const as = (email) => ({
+    get: (p) => fetch(base + p, { headers: { 'x-dev-email': email } }),
+    post: (p, b) => fetch(base + p, { method: 'POST', headers: { 'x-dev-email': email, 'content-type': 'application/json' }, body: JSON.stringify(b) }),
+  });
+  const nomo = as('nomowho@gmail.com'); // 業務，企整
+  const s2 = as('demo-s2@example.com'); // 業務，公傳
+  const kuo = as('kuo.placeholder@example.com'); // 副總經理，企整
+  const dvp = as('demo-vp@example.com'); // 副總經理，公傳
+  const yeh = as('yeh.placeholder@example.com'); // 總經理
+  assert.equal((await post('/api/users', { email: 'gm-qz@example.com', name: '同部門總經理', role: 'gm', dept: '企整' })).status, 200);
+  // 業務
+  for (const p of ['/api/audit', '/api/audit.csv', '/api/usage']) assert.equal((await nomo.get(p)).status, 403, `業務不能看 ${p}`);
+  assert.equal((await nomo.post('/api/assign', { client: '台電', email: 'nomowho@gmail.com', role: 'lead' })).status, 403, '業務不能指派');
+  assert.equal((await nomo.post('/api/users', { email: 'x@example.com', role: 'sales' })).status, 403, '業務不能加帳號');
+  assert.equal((await post('/api/client-meta', { name: 'E2E測試客戶', tier: 'review', memo: '機密備註' , create: true })).status, 200);
+  assert.equal((await post('/api/client-meta', { name: 'E2E測試客戶', tier: 'key', create: true })).status, 409, '同名客戶');
+  assert.equal((await post('/api/client-meta', { name: 'E2E測試客戶', tier: 'prospect' })).status, 200);
+  assert.equal((await (await get('/api/client?name=E2E測試客戶')).json()).meta.memo, '機密備註', '只改分級不清備註');
+  assert.equal((await nomo.post('/api/client-meta', { name: 'E2E測試客戶', memo: '改掉' })).status, 403, '業務不能改不負責的客戶');
+  assert.equal((await nomo.post('/api/client-meta', { name: 'E2E測試客戶', create: true })).status, 403, '業務不能新增客戶');
+  const nc = await (await nomo.get('/api/client?name=E2E測試客戶')).json();
+  assert.ok(nc.meta && nc.meta.memo === undefined && nc.canEdit === false, '業務看不到不負責客戶的備註');
+  assert.equal((await (await nomo.get('/api/client-meta')).json()).find((r) => r.name === 'E2E測試客戶').memo, undefined);
+  assert.equal((await nomo.post('/api/client-meta', { name: '國泰金控', memo: 'Nomo 的備註' })).status, 200, '業務可改自己負責的客戶');
+  assert.equal((await s2.get('/api/client?name=國泰金控').then((r) => r.json())).meta.memo, undefined, '其他業務看不到');
+  assert.equal((await nomo.post('/api/notes', null)).status, 400, 'body 為 null');
+  // 副總經理
+  assert.equal((await kuo.get('/api/audit')).status, 403, '副總不能看逐筆紀錄');
+  assert.equal((await kuo.get('/api/usage')).status, 200);
+  assert.equal((await kuo.post('/api/users', { email: 'p@example.com', role: 'gm' })).status, 403, '副總不能升人');
+  assert.equal((await kuo.post('/api/users', { addDepartment: '新部門' })).status, 403);
+  assert.equal((await kuo.post('/api/users', { email: 'k1@example.com', name: '企整新人', role: 'sales', dept: '公傳' })).status, 403, '副總只能加本部門');
+  assert.equal((await kuo.post('/api/users', { email: 'k1@example.com', name: '企整新人', role: 'sales', dept: '企整' })).status, 200);
+  assert.equal((await kuo.post('/api/assign', { client: '台電', email: 'demo-s2@example.com', role: 'support' })).status, 403, '副總不能指派其他部門');
+  const ku = (await (await kuo.get('/api/users')).json()).users.map((u) => u.email);
+  assert.ok(!ku.includes('gm-qz@example.com') && ku.includes('nomowho@gmail.com') && !ku.includes('demo-s2@example.com'), '副總範圍＝本部門業務');
+  assert.equal((await dvp.post('/api/assign', { client: '國泰金控', email: 'demo-s2@example.com', role: 'lead' })).status, 409, '主責在其他部門');
+  const cathay = (await (await get('/api/assignments')).json()).clients.find((c) => c.name === '國泰金控');
+  assert.equal(cathay.assignees.find((x) => x.role === 'lead')?.email, 'nomowho@gmail.com', '原主責不變');
+  assert.ok(!cathay.assignees.some((x) => x.email === 'demo-s2@example.com'), '被擋下的指派沒寫入');
+  // 總經理
+  assert.equal((await yeh.get('/api/audit')).status, 403, '總經理不能看逐筆紀錄');
+  assert.equal((await yeh.get('/api/usage')).status, 200);
+  assert.equal((await yeh.post('/api/users', { email: 'nomowho@gmail.com', role: 'vp', dept: '企整' })).status, 403, '總經理只能調整業務');
+  // 系統管理員：逐筆紀錄上限、提案只改狀態、頁面事件
+  assert.equal((await (await get('/api/audit?limit=-1')).json()).length <= 500, true);
+  const prop = (await (await post('/api/proposals', { title: 'E2E 提案', client: '台電' })).json()).proposal;
+  assert.equal((await post('/api/proposals/status', { id: prop.id, status: 'pitched', updated_at: 'old' })).status, 409, '版本不符');
+  const moved = await post('/api/proposals/status', { id: prop.id, status: 'pitched', updated_at: prop.updated_at });
+  assert.equal(moved.status, 200);
+  assert.equal((await moved.json()).proposal.title, 'E2E 提案', '只改狀態不動其他欄位');
+  assert.equal((await nomo.post('/api/proposals/status', { id: prop.id, status: 'won', updated_at: prop.updated_at })).status, 403, '業務不能改別人的提案');
+  assert.equal((await nomo.post('/api/event', { page: 'assignments' })).status, 200);
+  assert.equal((await nomo.post('/api/event', { page: 'x' })).status, 400);
 
   // 8. 收尾 cron
   await fetch(`${base}/__scheduled?cron=${encodeURIComponent('0 4 * * *')}`);

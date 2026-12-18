@@ -4,6 +4,7 @@
 import { el } from '../dom.js';
 import { reducedMotion } from '../charts.js';
 
+let docClick = null;
 const MOVE = 6; // 移動超過這個距離才算拖曳，否則當作點選
 
 /**
@@ -24,21 +25,24 @@ export function dragTray(chips, { hint, targetOf, onDrop }) {
     document.body.classList.toggle('dnd-picking', !!chip);
   };
 
-  // 點選模式：選了業務後點客戶列
-  document.addEventListener(
-    'click',
-    (e) => {
-      if (!picked || !tray.isConnected) return;
-      if (e.target.closest('.dnd-chip, a, button, select, input, summary')) return;
-      const t = targetOf(e.target);
-      if (!t) return;
-      e.preventDefault();
-      const key = picked.dataset.key;
-      setPicked(null);
-      onDrop(key, t);
-    },
-    true
-  );
+  // 點選模式：選了業務後點客戶列。document 上只掛一個，重建總表時換掉舊的
+  if (docClick) document.removeEventListener('click', docClick, true);
+  docClick = (e) => {
+    if (!tray.isConnected) {
+      document.removeEventListener('click', docClick, true);
+      docClick = null;
+      return;
+    }
+    if (!picked) return;
+    if (e.target.closest('.dnd-chip, a, button, select, input, summary')) return;
+    const t = targetOf(e.target);
+    if (!t) return;
+    e.preventDefault();
+    const key = picked.dataset.key;
+    setPicked(null);
+    onDrop(key, t);
+  };
+  document.addEventListener('click', docClick, true);
 
   for (const c of chips) {
     const chip = el('button', { type: 'button', class: 'dnd-chip', 'data-key': c.key, 'data-label': c.label, 'aria-pressed': 'false' }, el('b', {}, c.label), c.sub ? el('span', { class: 'label' }, c.sub) : null);

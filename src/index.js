@@ -47,21 +47,35 @@ async function readJson(req, maxBytes = 200000) {
   const origin = req.headers.get('origin');
   if (origin && new URL(origin).host !== new URL(req.url).host) throw Object.assign(new Error('來源不符'), { status: 403 });
   const body = await req.text();
-  if (body.length > maxBytes) throw Object.assign(new Error('內容過大'), { status: 413 });
-  return JSON.parse(body);
+  if (new TextEncoder().encode(body).length > maxBytes) throw Object.assign(new Error('內容過大'), { status: 413 });
+  const v = JSON.parse(body);
+  // 一律要是物件：null、陣列、字串、數字都回 400，避免後面讀屬性時變成 500
+  if (!v || typeof v !== 'object' || Array.isArray(v)) throw Object.assign(new Error('內容需為 JSON 物件'), { status: 400 });
+  return v;
 }
 
 const forbid = (need) => json({ error: `需要${{ admin: '系統管理員', gm: '總經理', vp: '副總經理以上', sales: '登入' }[need]}權限` }, 403);
 
 /**
  * 看得到誰的資料（客戶指派、提案、筆記、使用統計）：
- *   null＝全部（總經理、系統管理員、API token）；副總經理＝本部門所有人＋自己；業務＝自己
+ *   null＝全部（總經理、系統管理員、API token）；副總經理＝自己＋本部門的業務（不含同部門的總經理、管理員、其他副總）；業務＝自己
  */
 async function scopeOf(a, db) {
   if (a.via === 'token' || can(a, 'gm')) return null;
-  if (a.role === 'vp' && a.dept) return [...new Set([a.user, ...(await db.listUsers()).filter((u) => u.dept === a.dept).map((u) => u.email)])];
+  if (a.role === 'vp' && a.dept) return [...new Set([a.user, ...(await db.listUsers()).filter((u) => u.dept === a.dept && u.role === 'sales').map((u) => u.email)])];
   return [a.user];
 }
+
+/**
+ * 客戶的權限：'all'＝副總經理以上（看得到、改得到全部客戶的分級與備註）；
+ * 'assigned'＝業務且被指派這家客戶；null＝業務但不負責這家（只能看公開的競媒文章與檔期）。
+ */
+async function clientAccess(a, db, name) {
+  if (a.via === 'token' || can(a, 'vp')) return 'all';
+  return name && (await db.isAssigned(name, a.user)) ? 'assigned' : null;
+}
+const publicMeta = (r) => r && { name: r.name, tier: r.tier, industry: r.industry };
+const PAGE_EVENTS = { assignments: 'view.assignments', proposals: 'view.proposals' };
 const PROPOSAL_STATUS = ['idea', 'researching', 'pitched', 'won', 'lost', 'dropped'];
 const TIERS = ['key', 'prospect', 'review'];
 
@@ -110,9 +124,10 @@ async function teamApi(req, env, url, a, db) {
       if (a.role === 'vp' && (dept !== a.dept || (before && before.dept !== a.dept))) return json({ error: `副總經理只能管理${a.dept || '本部門'}的業務` }, 403);
     }
     if (before?.role === 'admin' && before.status === 'active' && (role !== 'admin' || status !== 'active') && (await db.countAdmins()) <= 1) return json({ error: '至少要保留一位系統管理員' }, 400);
-    await db.putUser({ email, name: clean(b.name, 40), role, dept, status }, me);
+    await db.putUser({ email, name: clean(b.name, 40), role, dept, status }, me, [
+      db.auditStmt(me, before ? 'user.update' : 'user.add', email, { role, dept, status, before: before && { role: before.role, dept: before.dept, status: before.status } }),
+    ]);
     forgetUser(email);
-    await db.audit(me, before ? 'user.update' : 'user.add', email, { role, dept, status, before: before && { role: before.role, dept: before.dept, status: before.status } });
     return json({ ok: true });
   }
   // 逐筆操作紀錄（行為＋時間）：只有管理者看得到；可依人、天數、只看異動篩選
@@ -131,7 +146,7 @@ async function teamApi(req, env, url, a, db) {
   if (p === '/api/audit.csv' && m === 'GET') {
     if (!can(a, 'admin')) return forbid('admin');
     const days = Math.min(Math.max(Number(url.searchParams.get('days')) || 30, 1), 365);
-    const rows = await db.auditLog({ user: cleanEmail(url.searchParams.get('user')), days, limit: 20000 });
+    const rows = await db.auditLog({ user: cleanEmail(url.searchParams.get('user')), days, changesOnly: url.searchParams.get('changes') === '1', limit: 20000 });
     const esc = csvCell;
     const tw = (iso) => new Date(Date.parse(iso) + 8 * 3600e3).toISOString().replace('T', ' ').slice(0, 19);
     const body = rows.map((r) => [tw(r.at), r.user_email, r.action, r.target, r.detail ? JSON.stringify(r.detail) : ''].map(esc).join(','));
@@ -149,16 +164,32 @@ async function teamApi(req, env, url, a, db) {
   }
 
   // 客戶分級、負責人
-  if (p === '/api/client-meta' && m === 'GET') return json(await db.clientMeta());
+  // 業務只看得到自己負責客戶的備註；其他客戶只給名稱、分級、產業
+  if (p === '/api/client-meta' && m === 'GET') {
+    const rows = await db.clientMeta();
+    if (can(a, 'vp') || a.via === 'token') return json(rows);
+    const mine = new Set((await db.assignments()).filter((r) => r.user_email === me).map((r) => r.client));
+    return json(rows.map((r) => (mine.has(r.name) ? r : publicMeta(r))));
+  }
+  // 部分更新：沒傳的欄位保留原值（只改分級不會清掉備註）。create＝true 是新增客戶，同名回 409
   if (p === '/api/client-meta' && m === 'POST') {
-    if (!can(a, 'sales')) return forbid('sales');
     const b = await readJson(req);
     const name = clean(b.name, 40);
-    const tier = oneOf(b.tier, TIERS, null);
-    if (!name || !tier) return json({ error: '需要客戶名稱與分級（key／prospect／review）' }, 400);
-    await db.setClientMeta(name, { tier, industry: clean(b.industry, 20) || null, memo: cleanText(b.memo, 500) || null }, me);
-    await db.audit(me, 'client.meta', name, { tier });
-    return json({ ok: true });
+    if (!name) return json({ error: '需要客戶名稱' }, 400);
+    const create = b.create === true;
+    // 新增客戶與改別人負責的客戶要副總經理以上；業務只能改自己負責的客戶
+    if (create ? !can(a, 'vp') : !(await clientAccess(a, db, name))) return json({ error: '只能調整自己負責的客戶，請找主管' }, 403);
+    const patch = {};
+    if (b.tier !== undefined) {
+      patch.tier = oneOf(b.tier, TIERS, null);
+      if (!patch.tier) return json({ error: '分級需為 key／prospect／review' }, 400);
+    }
+    if (b.industry !== undefined) patch.industry = clean(b.industry, 20) || null;
+    if (b.memo !== undefined) patch.memo = cleanText(b.memo, 500) || null;
+    if (!create && !Object.keys(patch).length) return json({ error: '沒有要更新的欄位' }, 400);
+    const r = await db.setClientMeta(name, patch, me, { create, also: [db.auditStmt(me, 'client.meta', name, { tier: patch.tier ?? null, create })] });
+    if (r === 'exists') return json({ error: '已有同名客戶' }, 409);
+    return json({ ok: true, meta: await db.getClientMeta(name) });
   }
   // 客戶×業務總表：誰負責哪些客戶、每家客戶的提案與競媒廣編、每位業務近 30 天看了哪些客戶
   if (p === '/api/assignments' && m === 'GET') {
@@ -211,12 +242,9 @@ async function teamApi(req, env, url, a, db) {
     // 副總經理只能指派（或取消）本部門的業務
     const scope = await scopeOf(a, db);
     if (scope && !scope.includes(email)) return json({ error: '只能指派給本部門的同仁' }, 403);
-    const current = (await db.assignments()).filter((r) => r.client === client);
-    // 設主責會把原主責改為協同；原主責在其他部門時，副總經理不能動到他
-    if (role === 'lead' && scope && current.some((r) => r.role === 'lead' && r.user_email !== email && !scope.includes(r.user_email)))
-      return json({ error: '這家客戶的主責在其他部門，請總經理或系統管理員調整' }, 409);
-    await db.setAssign(client, email, role, me);
-    await db.audit(me, role ? 'client.assign' : 'client.unassign', client, { email, role });
+    // 設主責會把原主責改為協同；原主責在其他部門時，副總經理不能動到他（檢查與寫入在同一個交易）
+    const ok = await db.setAssign(client, email, role, me, { scope, also: [db.auditStmt(me, role ? 'client.assign' : 'client.unassign', client, { email, role })] });
+    if (!ok && role === 'lead') return json({ error: '這家客戶的主責在其他部門，請總經理或系統管理員調整' }, 409);
     const after = (await db.assignments()).filter((r) => r.client === client && (!scope || scope.includes(r.user_email)));
     return json({ ok: true, assignees: after.map((r) => ({ email: r.user_email, role: r.role, by: r.assigned_by, at: r.assigned_at })) });
   }
@@ -243,12 +271,16 @@ async function teamApi(req, env, url, a, db) {
       db.assignments(),
     ]);
     const [c] = campaignsByAdvertiser(camp);
+    const access = await clientAccess(a, db, name);
+    const row = meta.find((x) => x.name === name) || null;
     return json({
       name,
-      industry: industry || meta.find((x) => x.name === name)?.industry || null,
+      industry: industry || row?.industry || null,
       aliases,
       inList: !!entry,
-      meta: meta.find((x) => x.name === name) || null,
+      // 不負責這家客戶的業務看不到備註
+      meta: access ? row : publicMeta(row),
+      canEdit: !!access,
       assignees: assigns.filter((r) => r.client === name && (!scope || scope.includes(r.user_email))).map((r) => ({ email: r.user_email, role: r.role })),
       articles,
       campaigns: c?.campaigns || [],
@@ -260,6 +292,21 @@ async function teamApi(req, env, url, a, db) {
 
   // 提案機會：業務只看得到、改得到自己的；副總經理是本部門；總經理與系統管理員全部
   if (p === '/api/proposals' && m === 'GET') return json(await db.proposals({ client: clean(url.searchParams.get('client'), 40) || null, owners: await scopeOf(a, db) }));
+  // 只改狀態（看板拖放用）：帶讀到的 updated_at，別人先改過回 409，不會蓋掉其他欄位
+  if (p === '/api/proposals/status' && m === 'POST') {
+    const b = await readJson(req);
+    const id = clean(b.id, 60);
+    const status = oneOf(b.status, PROPOSAL_STATUS, null);
+    const version = clean(b.updated_at ?? b.version, 40);
+    if (!id || !status || !version) return json({ error: '需要 id、status 與 updated_at' }, 400);
+    const prev = await db.proposal(id);
+    if (!prev) return json({ error: '找不到這個提案' }, 404);
+    const scope = await scopeOf(a, db);
+    if (scope && !scope.includes(prev.owner)) return json({ error: '沒有權限修改這個提案' }, 403);
+    if (!(await db.setProposalStatus(id, status, version, me))) return json({ error: '這個提案剛被其他人修改，請重新整理', proposal: await db.proposal(id) }, 409);
+    await db.audit(me, 'proposal.update', id, { status, from: prev.status });
+    return json({ ok: true, proposal: await db.proposal(id) });
+  }
   if (p === '/api/proposals' && m === 'POST') {
     const b = await readJson(req);
     const id = clean(b.id, 60);
@@ -294,6 +341,15 @@ async function teamApi(req, env, url, a, db) {
     await db.putProposal(row, me);
     await db.audit(me, prev ? 'proposal.update' : 'proposal.add', row.id, { title, status: row.status });
     return json({ ok: true, proposal: await db.proposal(row.id) });
+  }
+
+  // 頁面事件：使用者真的打開某一頁才記（首頁預載的資料 API 不算瀏覽）
+  if (p === '/api/event' && m === 'POST') {
+    const b = await readJson(req, 2000);
+    const action = PAGE_EVENTS[b.page];
+    if (!action) return json({ error: '不支援的頁面' }, 400);
+    if (a.via !== 'token') await db.audit(me, action, null, null);
+    return json({ ok: true });
   }
 
   // 客戶筆記：業務只看得到自己的；副總經理看本部門、總經理與系統管理員看全部（唯讀）。每人只能改自己的
@@ -457,18 +513,17 @@ async function api(req, env, url, a) {
 }
 
 // 瀏覽紀錄：只記「使用者主動做的事」（開啟系統、搜尋、看客戶、看報表、匯出），不記畫面內的輔助請求
+const FRESH_PATHS = new Set(['/api/users', '/api/audit', '/api/audit.csv', '/api/usage', '/api/assignments']);
 const VIEW_ACTIONS = {
   '/api/me': 'view.open',
   // 搜尋與產業雷達由各自的功能上線後也會落在這裡（路徑相同就會自動記）
   '/api/search': 'view.search',
   '/api/search.csv': 'export.search',
   '/api/client': 'view.client',
-  '/api/assignments': 'view.assignments',
   '/api/dashboard': 'view.dashboard',
   '/api/advertisers': 'view.advertisers',
   '/api/advertiser': 'view.advertiser',
   '/api/stats': 'view.stats',
-  '/api/proposals': 'view.proposals',
   '/api/usage': 'view.usage',
 };
 const VIEW_KEYS = ['q', 'source', 'verdict', 'industry', 'client', 'advertiser', 'author', 'from', 'to', 'name', 'days', 'page'];
@@ -500,15 +555,18 @@ export default {
       for (const [k, v] of Object.entries(PAGE_HEADERS)) out.headers.set(k, v);
       return out;
     }
-    const a = await authenticate(req, env);
+    // 寫入與帳號管理一律重查帳號，停用或降級立即生效；一般讀取用 30 秒快取
+    const a = await authenticate(req, env, { fresh: req.method !== 'GET' || FRESH_PATHS.has(url.pathname) });
     if (!a.user) return json({ error: a.error }, a.status);
     try {
+      let res;
       if (url.pathname === '/api/me' && req.method === 'GET') {
         if (a.via === 'access') await new DB(env.DB).touchUser(a.user).catch((e) => console.warn('last_seen 寫入失敗', e));
-        return json({ user: a.user, name: a.name || '', role: a.role, dept: a.dept || null, via: a.via });
-      }
-      if (req.method === 'GET') ctx?.waitUntil?.(logView(env, a, url));
-      return await api(req, env, url, a);
+        res = json({ user: a.user, name: a.name || '', role: a.role, dept: a.dept || null, via: a.via });
+      } else res = await api(req, env, url, a);
+      // 只記成功的瀏覽；403、404 不算
+      if (req.method === 'GET' && res.ok) ctx?.waitUntil?.(logView(env, a, url));
+      return res;
     } catch (e) {
       const status = e.status || (e instanceof SyntaxError ? 400 : 500);
       if (status === 500) console.error(e);

@@ -39,8 +39,8 @@ HTTP /api/* ─► auth.js（Cloudflare Access 或 ADMIN_TOKEN）─► index.js
 2. 不偽裝、不繞過防護：不冒充 Googlebot 或 facebookexternalhit，不用代理 IP 輪替，不解驗證碼。遇到 403、429、挑戰頁就停止該來源當天的抓取。
 3. 遵守 robots.txt。天下禁止 `/search`，所以不做站內搜尋。
 4. 所有寫入儀表板的外來文字用 `textContent`，不可用 `innerHTML`。樣式不得硬寫色值；手機（≤767）表格改卡片，任何寬度不得橫向捲動；沒有後端端點的按鈕不放上畫面。
-4-1. 儀表板只接受 Cloudflare Access（Google 登入）；不要為了方便加任何繞過登入的開關。本機開發用的 DEV_AUTH_EMAIL 只在 localhost 生效。
-4-2. 多人使用與權限（migration 0003）：角色由高到低為 admin（系統管理員，可多人）、gm（總經理，看全部）、vp（副總經理，綁部門，只看本部門業務）、sales（業務，只看自己）。後端每個端點用 `can(a, need)` 與 `scopeOf(a, db)` 檢查，前端 `public/js/me.js` 只決定按鈕要不要出現。帳號由系統管理員管理；總經理、副總經理也可在帳號頁新增與調整業務（副總經理限本部門）。`ADMIN_EMAILS` 裡的帳號永遠是系統管理員、不能被降級或停用。逐筆使用紀錄（`audit` 表，`/api/audit`）只有系統管理員看得到；筆記內容不得寫進紀錄。新增會被使用者觸發的端點時，GET 加到 `VIEW_ACTIONS`，寫入動作呼叫 `db.audit()`，並在 `public/js/views/usage-labels.js` 補中文名稱。
+4-1. 儀表板只接受 Cloudflare Access（Google 登入）；不要為了方便加任何繞過登入的開關。本機開發用的 DEV_AUTH_EMAIL、DEV_ROLE（db／header，e2e 以 x-dev-email 切換角色）只在 DEV=1 且 localhost 生效。
+4-2. 多人使用與權限（migration 0003）：角色由高到低為 admin（系統管理員，可多人）、gm（總經理，看全部）、vp（副總經理，綁部門，只看本部門業務）、sales（業務，只看自己）。後端每個端點用 `can(a, need)` 與 `scopeOf(a, db)` 檢查，前端 `public/js/me.js` 只決定按鈕要不要出現。帳號由系統管理員管理；總經理、副總經理也可在帳號頁新增與調整業務（副總經理限本部門）。`ADMIN_EMAILS` 裡的帳號永遠是系統管理員、不能被降級或停用。逐筆使用紀錄（`audit` 表，`/api/audit`）只有系統管理員看得到；筆記內容不得寫進紀錄。新增會被使用者觸發的端點時，GET 加到 `VIEW_ACTIONS`，寫入動作呼叫 `db.audit()`，並在 `public/js/views/usage-labels.js` 補中文名稱。客戶的分級與備註用 `clientAccess()`：副總經理以上全部，業務只限被指派的客戶。寫入與帳號管理端點不用帳號快取（`FRESH_PATHS`），停用立即生效。首頁會預載的資料 API 不放進 `VIEW_ACTIONS`，改由頁面呼叫 `POST /api/event {page}` 記一次。提案拖放用 `POST /api/proposals/status {id, status, updated_at}`，版本不符回 409。
 4-3. 禁止爬蟲：`/robots.txt` 回 `Disallow: /`，所有回應帶 `X-Robots-Tag: noindex`；不要拿掉。
 5. 改判定規則要同步加測試到 `test/classify.test.mjs`；改到「開頁才拿得到的欄位」時，既有資料需要重判（作者歸類 API 會自動重判該作者）。
 5-1. 產業雷達只收官方或已確認可用的公開來源；新增來源要先看 robots.txt 與使用條款（中央社 RSS 限非商業使用，未授權前不啟用）。客戶由規則比對，不讓 AI 認客戶；AI 每日上限 `ai.dailyMax`，摘要完成即清掉內文節錄。
