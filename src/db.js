@@ -118,7 +118,8 @@ export class DB {
   }
   async upsertMany(rows) {
     if (!rows.length) return;
-    const stmts = rows.flatMap((r) => {
+    // 以文章為單位分批：同一篇的文章列、帳本、雜湊與全文索引一定在同一個 batch（同一個交易）
+    const groups = rows.map((r) => {
       const terms = indexText(r);
       const h = textHash(terms);
       // 內容（標題、摘要、作者、產業、客戶、廣告主）沒變就不重寫索引
@@ -126,7 +127,23 @@ export class DB {
       r.ftsHash = h;
       return [this.upsertStmt(r), ...this.ledgerStmts(r), ...fts];
     });
-    for (let i = 0; i < stmts.length; i += 100) await this.d1.batch(stmts.slice(i, i + 100));
+    let cur = [];
+    for (const g of groups) {
+      if (cur.length && cur.length + g.length > 100) await this.d1.batch(cur), (cur = []);
+      cur.push(...g);
+    }
+    if (cur.length) await this.d1.batch(cur);
+  }
+
+  /** 這批文章目前的人工更正（寫回前重讀用） */
+  async overridesFor(ids) {
+    const map = new Map();
+    for (let i = 0; i < ids.length; i += 90) {
+      const part = ids.slice(i, i + 90);
+      const { results } = await this.d1.prepare(`SELECT article_id, verdict, advertiser, note, by_user, at FROM overrides WHERE article_id IN (${part.map(() => '?').join(',')})`).bind(...part).all();
+      for (const r of results) map.set(r.article_id, r);
+    }
+    return map;
   }
 
   /** 依 id 順序分頁讀文章（全庫重判用） */
@@ -302,18 +319,25 @@ export class DB {
   async prune(retentionDays, archiveDays = 1095) {
     const cut = new Date(Date.now() - retentionDays * 86400e3).toISOString();
     const cutArchive = new Date(Date.now() - archiveDays * 86400e3).toISOString();
+    // 每次最多 900 篇：選取 1 次＋每 90 篇 2 句刪除，共約 21 次查詢，壓在免費方案每次 50 次以內；沒刪完的隔天再刪
     const { results } = await this.d1
       .prepare(
         `SELECT id FROM articles WHERE id NOT IN (SELECT id FROM saved) AND id NOT IN (SELECT article_id FROM overrides)
            AND ((first_seen < ? AND (date IS NULL OR date < ?) AND (kept = 0 OR verdict = 'editorial'))
              OR (first_seen < ? AND (date IS NULL OR date < ?)))
-         LIMIT 5000`
+         LIMIT 900`
       )
       .bind(cut, cut, cutArchive, cutArchive)
       .all();
     const ids = results.map((r) => r.id);
-    const stmts = ids.flatMap((id) => [this.d1.prepare('DELETE FROM articles_fts WHERE rowid = ?').bind(ftsRowid(id)), this.d1.prepare('DELETE FROM articles WHERE id = ?').bind(id)]);
-    for (let i = 0; i < stmts.length; i += 100) await this.d1.batch(stmts.slice(i, i + 100));
+    const stmts = [];
+    for (let i = 0; i < ids.length; i += 90) {
+      const part = ids.slice(i, i + 90);
+      const qs = part.map(() => '?').join(',');
+      stmts.push(this.d1.prepare(`DELETE FROM articles_fts WHERE rowid IN (${qs})`).bind(...part.map(ftsRowid)));
+      stmts.push(this.d1.prepare(`DELETE FROM articles WHERE id IN (${qs})`).bind(...part));
+    }
+    if (stmts.length) await this.d1.batch(stmts);
     await this.d1.prepare('DELETE FROM runs WHERE at < ?').bind(cut).run();
     return ids.length;
   }
@@ -324,13 +348,15 @@ export class DB {
    * @param q   parseQuery() 的查詢
    * @param facets 是否計算分面（各媒體、判定、產業篇數）。沒有關鍵字也沒有指定企業時，分面要掃全表，D1 免費方案每日讀取列數有限，所以省略
    */
-  async search(f, q, { facets = true } = {}) {
+  async search(f, q, { facets = true, count = true } = {}) {
     const w = buildWhere(f, q);
+    // 廣告主直接在同一句帶出（每筆以 \u001f 分隔，前面一碼是否為客戶），不另外逐批查帳本，省查詢次數
     const [cnt, page] = await Promise.all([
-      this.d1.prepare(`SELECT COUNT(*) AS n FROM articles a WHERE ${w.sql}`).bind(...w.args).first(),
+      count ? this.d1.prepare(`SELECT COUNT(*) AS n FROM articles a WHERE ${w.sql}`).bind(...w.args).first() : null,
       this.d1
         .prepare(
-          `SELECT a.*, o.verdict AS ov_verdict, o.advertiser AS ov_advertiser, o.note AS ov_note, o.by_user AS ov_by, o.at AS ov_at
+          `SELECT a.*, o.verdict AS ov_verdict, o.advertiser AS ov_advertiser, o.note AS ov_note, o.by_user AS ov_by, o.at AS ov_at,
+             (SELECT group_concat(l.is_client || l.advertiser, char(31)) FROM ledger l WHERE l.article_id = a.id AND l.advertiser <> '') AS adv_list
            FROM articles a LEFT JOIN overrides o ON o.article_id = a.id
            WHERE ${w.sql} ORDER BY ${orderBy(f)} LIMIT ? OFFSET ?`
         )
@@ -340,34 +366,25 @@ export class DB {
     const results = page.results;
     let facetOut = null;
     if (facets) {
-      // 分面不套媒體、判定、產業三個條件，讓使用者看得到切換後會有幾篇
-      const base = buildWhere({ ...f, sources: [], verdicts: [], industries: [] }, q);
+      // 媒體與判定的分面不套這兩個條件，讓使用者看得到切換後會有幾篇；產業條件照套，概覽比例才對得上
+      const base = buildWhere({ ...f, sources: [], verdicts: [] }, q);
+      const noInd = buildWhere({ ...f, sources: [], verdicts: [], industries: [] }, q);
       const [sv, ind, mon] = await Promise.all([
         this.d1.prepare(`SELECT a.source, a.verdict, COUNT(*) AS n FROM articles a WHERE ${base.sql} GROUP BY a.source, a.verdict`).bind(...base.args).all(),
-        this.d1.prepare(`SELECT j.value AS industry, COUNT(*) AS n FROM articles a, json_each(a.industries) j WHERE ${base.sql} GROUP BY j.value ORDER BY n DESC LIMIT 30`).bind(...base.args).all(),
+        this.d1.prepare(`SELECT j.value AS industry, COUNT(*) AS n FROM articles a, json_each(a.industries) j WHERE ${noInd.sql} GROUP BY j.value ORDER BY n DESC LIMIT 30`).bind(...noInd.args).all(),
         // 月份分布（套用全部條件），給結果概覽的趨勢圖
         this.d1.prepare(`SELECT substr(COALESCE(a.date, a.first_seen), 1, 7) AS month, COUNT(*) AS n FROM articles a WHERE ${w.sql} GROUP BY month ORDER BY month DESC LIMIT 24`).bind(...w.args).all(),
       ]);
       facetOut = { sourceVerdict: sv.results, industries: ind.results, months: mon.results.reverse() };
     }
-    const ids = results.map((r) => r.id);
-    const adv = new Map();
-    for (let i = 0; i < ids.length; i += 90) {
-      const part = ids.slice(i, i + 90);
-      const { results: lr } = await this.d1
-        .prepare(`SELECT article_id, advertiser, is_client FROM ledger WHERE advertiser <> '' AND article_id IN (${part.map(() => '?').join(',')})`)
-        .bind(...part)
-        .all();
-      for (const r of lr) adv.set(r.article_id, [...(adv.get(r.article_id) || []), { name: r.advertiser, isClient: !!r.is_client }]);
-    }
     return {
-      total: cnt?.n || 0,
+      total: count ? cnt?.n || 0 : null,
       items: results.map((r) => {
         const item = this.rowToItem(r);
         delete item.ftsHash;
         return {
           ...item,
-          advertisers: adv.get(r.id) || [],
+          advertisers: (r.adv_list || '').split('\u001f').filter(Boolean).map((x) => ({ name: x.slice(1), isClient: x[0] === '1' })),
           override: r.ov_by ? { verdict: r.ov_verdict, advertiser: r.ov_advertiser, note: r.ov_note, by: r.ov_by, at: r.ov_at } : null,
         };
       }),

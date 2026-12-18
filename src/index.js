@@ -9,7 +9,7 @@ import { buildDashboard, dashRange, timelineCampaigns } from './core/dashboard.j
 import { finalize, summary, overview } from './report.js';
 import SETTINGS from '../config/settings.json' with { type: 'json' };
 import { validateClients, clean } from './validate.js';
-import { parseQuery, parseFilters } from './core/search.js';
+import { parseQuery, parseFilters, MAX_PAGE } from './core/search.js';
 import { splitAdvertisers, VERDICT_LABEL } from './core/overrides.js';
 import { reclassifyIds } from './pipeline.js';
 import { radarApi } from './radar/api.js';
@@ -177,6 +177,14 @@ async function api(req, env, url, a = {}) {
 const VERDICTS = ['sponsored', 'exec', 'suspect', 'editorial'];
 // 角色由多人使用版加入（src/auth.js 的 can）；角色未上線前，登入者都可以更正，並記下是誰改的
 const mayCorrect = (a) => !a.role || ['admin', 'gm', 'vp', 'sales'].includes(a.role);
+// 副總經理以上可看更正說明與更正清單（多人版合併前沒有角色，登入者都是管理者）
+const mayManage = (a) => !a.role || ['admin', 'gm', 'vp'].includes(a.role);
+const CSV_MAX = 2000;
+/** 一般業務只看到「已人工更正」與更正者，看不到更正說明 */
+function redact(item, a) {
+  if (!item || mayManage(a)) return item;
+  return { ...item, override: item.override ? { ...item.override, note: null } : item.override, reasons: (item.reasons || []).filter((x) => !String(x).startsWith('說明：')) };
+}
 
 /** 索引尚未建立（剛部署）時自動排一次全庫重判補齊；回傳目前進度給前端顯示 */
 async function searchIndexStatus(env, db) {
@@ -200,17 +208,13 @@ async function searchApi(req, env, url, a) {
     // 分面要掃較多列：有關鍵字、指定企業或作者時才算
     const facets = !!(q.match || q.likes.length || f.advertiser || f.client || f.author || f.corrected);
     const [r, indexing] = await Promise.all([db.search(f, q, { facets }), searchIndexStatus(env, db)]);
-    return json({ ...r, page: f.page, size: f.size, terms: q.terms, names, indexing });
+    return json({ ...r, items: r.items.map((x) => redact(x, a)), page: f.page, size: f.size, maxPage: MAX_PAGE, csvMax: CSV_MAX, terms: q.terms, names, indexing });
   }
   if (p === '/api/search.csv' && m === 'GET') {
-    const f = { ...parseFilters(url.searchParams, SOURCE_IDS), size: 200 };
+    // 一句查完（不算總數、不分頁），整次請求只用一次 D1 查詢；上限 2000 筆，畫面上會先提示
+    const f = { ...parseFilters(url.searchParams, SOURCE_IDS), page: 1, size: CSV_MAX };
     const q = parseQuery(f.q);
-    const all = [];
-    for (let page = 1; page <= 10; page++) {
-      const r = await db.search({ ...f, page }, q, { facets: false });
-      all.push(...r.items);
-      if (r.items.length < f.size) break;
-    }
+    const all = (await db.search(f, q, { facets: false, count: false })).items.map((r) => redact(r, a));
     // 外來標題可能以 = + - @ 開頭，Excel 會當成公式執行：前面補單引號
     const esc = (v) => `"${String(v ?? '').replace(/^[=+\-@\t\r]/, "'$&").replace(/"/g, '""')}"`;
     const head = ['媒體', '判定', '日期', '標題', '作者', '廣告主', '產業', '提及客戶', '判定依據', '人工更正', '網址'];
@@ -223,7 +227,11 @@ async function searchApi(req, env, url, a) {
       headers: { 'content-type': 'text/csv; charset=utf-8', 'content-disposition': 'attachment; filename="media-watch-search.csv"', 'cache-control': 'no-store', ...SEC },
     });
   }
-  if (p === '/api/overrides' && m === 'GET') return json(await db.recentOverrides(100));
+  // 更正清單含更正者與說明，只給主管以上
+  if (p === '/api/overrides' && m === 'GET') {
+    if (!mayManage(a)) return json({ error: '這個帳號不能看更正清單' }, 403);
+    return json(await db.recentOverrides(100));
+  }
 
   // 人工更正：判定與廣告主。clear 為取消更正、回到規則判定
   if (p === '/api/override' && m === 'POST') {
@@ -232,18 +240,20 @@ async function searchApi(req, env, url, a) {
     const id = clean(b.id, 300);
     const art = id && (await db.articleById(id));
     if (!art) return json({ error: '找不到文章' }, 404);
-    if (b.clear) await db.clearOverride(id);
+    if (b.clear === true) await db.clearOverride(id);
     else {
       const verdict = b.verdict == null || b.verdict === '' ? null : VERDICTS.includes(b.verdict) ? b.verdict : undefined;
       if (verdict === undefined) return json({ error: '判定值不正確' }, 400);
       const advertiser = splitAdvertisers(clean(b.advertiser, 200)).join('、') || null;
       if (!verdict && !advertiser) return json({ error: '請選擇正確判定或填入廣告主' }, 400);
-      await db.setOverride(id, { verdict, advertiser, note: clean(b.note, 200) || null }, a.user);
+      // 沒帶 note 表示沿用原本的說明
+      const note = b.note === undefined ? (await db.getOverride(id))?.note || null : clean(b.note, 200) || null;
+      await db.setOverride(id, { verdict, advertiser, note }, a.user);
     }
     // 立即重判這一篇（帳本、全文索引一起更新）；之後的掃描與全庫重判也會沿用
     await reclassifyIds(env, [id]);
-    const [r] = (await db.search({ ...parseFilters(new URLSearchParams(), SOURCE_IDS), idEq: id }, parseQuery(''), { facets: false })).items;
-    return json({ ok: true, article: r || (await db.articleById(id)) });
+    const [r] = (await db.search({ ...parseFilters(new URLSearchParams(), SOURCE_IDS), idEq: id }, parseQuery(''), { facets: false, count: false })).items;
+    return json({ ok: true, article: redact(r || (await db.articleById(id)), a) });
   }
   return json({ error: 'method not allowed' }, 405);
 }

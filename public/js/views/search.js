@@ -65,7 +65,7 @@ function readState(param) {
     to: sp.get('to') || '',
     corrected: sp.get('corrected') === '1',
     sort: sp.get('sort') === 'score' ? 'score' : 'date',
-    page: Math.max(1, Number(sp.get('page')) || 1),
+    page: Math.min(Math.max(1, parseInt(sp.get('page'), 10) || 1), 50),
   };
 }
 function toParams(s, forApi) {
@@ -140,7 +140,9 @@ export default async function search(ctx = {}) {
   const fSort = el('select', { 'aria-label': '排序' }, opt('date', '日期新到舊', s.sort), opt('score', '判定分數高到低', s.sort));
   const clear = el('button', { type: 'button', class: 'btn' }, '清除條件');
   const status = el('span', { class: 'label', role: 'status' });
-  const csv = el('a', { class: 'search-link', download: '' }, icon('download'), '匯出 CSV');
+  const csvLabel = el('span', {}, '匯出 CSV');
+  const csv = el('a', { class: 'search-link', download: '' }, icon('download'), csvLabel);
+  const pageNote = el('span', { class: 'why', hidden: true });
   const helpBtn = el('button', { type: 'button', class: 'search-link', 'aria-expanded': 'false' }, '搜尋語法');
   helpBtn.addEventListener('click', () => {
     help.hidden = !help.hidden;
@@ -222,11 +224,17 @@ export default async function search(ctx = {}) {
   }
 
   function drawResults(r) {
-    const pages = Math.max(1, Math.ceil(r.total / r.size));
+    // 後端最多翻到第 maxPage 頁；超過的請使用者加條件縮小範圍
+    const allPages = Math.max(1, Math.ceil(r.total / r.size));
+    const pages = Math.min(allPages, r.maxPage || 50);
     // 有結果概覽時篇數已在圖上，這裡只留頁數
     status.textContent = r.facets && r.total ? (pages > 1 ? `第 ${r.page}／${pages} 頁` : '') : `共 ${r.total} 篇${pages > 1 ? `，第 ${r.page}／${pages} 頁` : ''}`;
     csv.href = `/api/search.csv?${toParams({ ...s, page: 1 }, true)}`;
     csv.hidden = !r.total;
+    csvLabel.textContent = r.csvMax && r.total > r.csvMax ? `匯出 CSV（前 ${r.csvMax} 筆）` : '匯出 CSV';
+    csv.title = r.csvMax && r.total > r.csvMax ? `共 ${r.total} 篇，CSV 只含最新 ${r.csvMax} 篇；要完整資料請縮小期間分次匯出` : '';
+    pageNote.hidden = allPages <= pages;
+    pageNote.textContent = `只列前 ${pages} 頁，請加條件縮小範圍`;
     const notice = r.indexing ? el('p', { class: 'notice' }, `全文索引建立中（${r.indexing.done}／${r.indexing.total} 篇），完成前關鍵字只找得到新收錄的文章。`) : null;
     if (!r.items.length) {
       dragHint.hidden = true;
@@ -242,7 +250,8 @@ export default async function search(ctx = {}) {
             { class: 'filters more' },
             el('button', { type: 'button', class: 'btn', disabled: s.page <= 1 ? true : null, onclick: () => (s.page--, run(), title.scrollIntoView()) }, '上一頁'),
             el('span', { class: 'num' }, `${s.page} / ${pages}`),
-            el('button', { type: 'button', class: 'btn', disabled: s.page >= pages ? true : null, onclick: () => (s.page++, run(), title.scrollIntoView()) }, '下一頁')
+            el('button', { type: 'button', class: 'btn', disabled: s.page >= pages ? true : null, onclick: () => (s.page++, run(), title.scrollIntoView()) }, '下一頁'),
+            pageNote
           )
         : null;
     results.replaceChildren(...[notice, overview(r), table(['判定', '文章', ''], rows, 'search-table search-anim'), pager].filter(Boolean));
@@ -395,11 +404,12 @@ export default async function search(ctx = {}) {
     accept: (h) => h.verdict !== k,
     drop: async (h) => {
       const prev = h.override;
-      await api('/api/override', { id: h.id, verdict: k, advertiser: prev?.advertiser || '', note: prev?.note || '' });
+      // 不帶 note：沿用原本的說明（一般業務看不到說明，帶空值會把它清掉）
+      await api('/api/override', { id: h.id, verdict: k, advertiser: prev?.advertiser || '' });
       toast(`已改為${LABEL[k]}`, {
         label: '復原',
         run: async () => {
-          await api('/api/override', prev ? { id: h.id, verdict: prev.verdict, advertiser: prev.advertiser || '', note: prev.note || '' } : { id: h.id, clear: true });
+          await api('/api/override', prev ? { id: h.id, verdict: prev.verdict, advertiser: prev.advertiser || '' } : { id: h.id, clear: true });
           toast('已復原');
           run();
         },
@@ -463,7 +473,7 @@ function overrideForm(h, onSaved) {
       save.disabled = false;
     }
   };
-  save.addEventListener('click', () => send({ verdict: v.value || null, advertiser: adv.value, note: note.value }, '已更正，之後掃描與重判都會沿用'));
+  save.addEventListener('click', () => send({ verdict: v.value || null, advertiser: adv.value, ...(note.value !== (h.override?.note || '') ? { note: note.value } : {}) }, '已更正，之後掃描與重判都會沿用'));
   const undo = h.override ? el('button', { type: 'button', class: 'btn', onclick: () => send({ clear: true }, '已取消更正，回到規則判定') }, '取消更正') : null;
   return el(
     'div',

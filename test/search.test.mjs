@@ -4,9 +4,9 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import SETTINGS from '../config/settings.json' with { type: 'json' };
-import { tokens, indexText, parseQuery, parseFilters, buildWhere, fold, ftsRowid, textHash } from '../src/core/search.js';
+import { tokens, indexText, parseQuery, parseFilters, buildWhere, fold, ftsRowid, textHash, cutBytes } from '../src/core/search.js';
 import { applyOverride, splitAdvertisers, overrideAdvertisers } from '../src/core/overrides.js';
-import { judge } from '../src/pipeline.js';
+import { judge, save } from '../src/pipeline.js';
 import { DB } from '../src/db.js';
 
 // ---------- 純函式 ----------
@@ -185,4 +185,50 @@ test('D1：一般報導 45 天後刪除，廣編長期保留，索引同步刪�
   assert.equal(await db.articleById('www.storm.mg/a3'), null);
   assert.equal(d1.db.prepare('SELECT COUNT(*) AS n FROM articles_fts').get().n, ART.length - 1);
   assert.equal((await find(db, '', '立法院')).total, 0);
+});
+
+test('查詢與參數上限：單字 OR、詞數、頁碼整數、LIKE 位元組', () => {
+  const q = parseQuery('酒 OR 台電');
+  assert.equal(q.match, '', '含單字的組不併進 MATCH');
+  assert.deepEqual(q.mixed, [{ match: '"台電"', likes: ['酒'] }]);
+  const many = parseQuery(Array.from({ length: 60 }, (_, i) => String.fromCharCode(0x4e00 + i)).join(' '));
+  const w = buildWhere(parseFilters(new URLSearchParams(), ['bw']), many);
+  assert.ok(w.args.length < 100, `參數 ${w.args.length} 個`);
+  const sp = (s) => parseFilters(new URLSearchParams(s), ['bw']);
+  assert.equal(sp('page=1.5').page, 1);
+  assert.equal(sp('page=99').page, 50);
+  assert.equal(sp('size=abc').size, 50);
+  assert.ok(new TextEncoder().encode(sp('advertiser=' + '國'.repeat(40)).advertiser).length <= 40);
+  assert.equal(cutBytes('台積電'), '台積電');
+});
+
+test('D1：單字 OR 詞也找得到只含單字的文章；產業篩選後概覽只算該產業', async () => {
+  const { db } = await seed();
+  assert.equal((await find(db, '', '審 OR 台電')).total, 2, '「審」或「台電」');
+  assert.equal((await find(db, '', '審 全聯')).total, 0, '單字與詞同時要有');
+  const ind = (await db.articleById('www.storm.mg/a4')).industries[0];
+  if (ind) {
+    const r = await find(db, `industry=${encodeURIComponent(ind)}`, '台電');
+    const n = r.facets.sourceVerdict.reduce((s, x) => s + x.n, 0);
+    assert.equal(n, r.total, '概覽比例與篩選後篇數一致');
+  }
+});
+
+test('D1：寫回前重讀人工更正，舊快照不會蓋掉剛做的更正', async () => {
+  const { db, rt } = await seed();
+  const id = 'www.cw.com.tw/a2';
+  rt.ctx = await db.loadContext(); // 快照：還沒有更正
+  const stale = (await db.articlesAfter('', 100)).map((r) => judge(rt, r));
+  await db.setOverride(id, { verdict: 'sponsored', advertiser: null, note: null }, 'sales@x.com'); // 這時有人更正
+  await save(rt, stale);
+  assert.equal((await db.articleById(id)).verdict, 'sponsored');
+});
+
+test('D1：一次刪 900 篇以內，查詢次數壓在 50 次內', async () => {
+  const { db, d1 } = await seed();
+  let n = 0;
+  const prep = d1.prepare.bind(d1);
+  d1.prepare = (sql) => (n++, prep(sql));
+  await db.prune(45, 1095);
+  assert.ok(n < 50, `${n} 句`);
 });

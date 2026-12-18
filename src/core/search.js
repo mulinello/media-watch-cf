@@ -41,6 +41,10 @@ export function indexText(a) {
  *   match：FTS5 MATCH 語法；likes：單一中文字無法用雙字索引，改用 LIKE 比對標題摘要
  *   terms：給前端標示命中位置
  */
+// 查詢詞上限：D1 每次查詢最多 100 個參數，單字每個佔 2 個，再留給篩選條件
+const MAX_TERMS = 12;
+const MAX_EXCLUDES = 8;
+
 export function parseQuery(input) {
   const raw = fold(input).slice(0, 200);
   const parts = [];
@@ -52,12 +56,13 @@ export function parseQuery(input) {
     else if (m[3].startsWith('-') && m[3].length > 1) parts.push({ neg: true, text: m[3].slice(1) });
     else parts.push({ neg: false, text: m[3] });
   }
-  const groups = []; // 每組內為 OR，組與組之間為 AND
+  // 每組內為 OR，組與組之間為 AND。組內每一項是雙字片語（FTS）或單一中文字（LIKE）
+  const groups = [];
   const excludes = [];
-  const likes = [];
   const notLikes = [];
   const terms = [];
   let joinNext = false;
+  let alts = 0;
   for (const p of parts) {
     if (p.or) {
       joinNext = groups.length > 0;
@@ -66,31 +71,35 @@ export function parseQuery(input) {
     const tk = tokens(p.text);
     if (!tk.length) continue;
     // 單一中文字（例：「酒」）沒有雙字可比，改 LIKE
-    if (tk.length === 1 && CJK.test(tk[0]) && tk[0].length === 1) {
-      if (p.neg) notLikes.push(tk[0]);
-      else likes.push(tk[0]), terms.push(tk[0]);
-      joinNext = false;
-      continue;
-    }
-    const phrase = `"${tk.join(' ')}"`;
+    const single = tk.length === 1 && CJK.test(tk[0]) && tk[0].length === 1;
     if (p.neg) {
-      excludes.push(phrase);
+      // 排除項目上限 8 個（D1 每次查詢最多 100 個參數）
+      if (excludes.length + notLikes.length < MAX_EXCLUDES) single ? notLikes.push(tk[0]) : excludes.push(`"${tk.join(' ')}"`);
       joinNext = false;
       continue;
     }
-    terms.push(p.text.trim());
-    if (joinNext) groups[groups.length - 1].push(phrase);
-    else groups.push([phrase]);
+    if (alts >= MAX_TERMS) continue;
+    alts++;
+    const alt = single ? { like: tk[0] } : { fts: `"${tk.join(' ')}"` };
+    terms.push(single ? tk[0] : p.text.trim());
+    if (joinNext) groups[groups.length - 1].push(alt);
+    else groups.push([alt]);
     joinNext = false;
   }
-  let match = groups.map((g) => (g.length > 1 ? `(${g.join(' OR ')})` : g[0])).join(' AND ');
+  // 全是雙字片語的組合併成一條 MATCH；含單字的組各自成一條條件（FTS 或 LIKE 其一命中即可）
+  const pure = groups.filter((g) => g.every((x) => x.fts));
+  const mixed = groups
+    .filter((g) => g.some((x) => x.like))
+    .map((g) => ({ match: g.filter((x) => x.fts).map((x) => x.fts).join(' OR '), likes: g.filter((x) => x.like).map((x) => x.like) }));
+  let match = pure.map((g) => (g.length > 1 ? `(${g.map((x) => x.fts).join(' OR ')})` : g[0].fts)).join(' AND ');
   // 只有排除詞時 FTS5 不接受「NOT x」開頭，改由 SQL 用 NOT IN 排除
   let notMatch = '';
   if (excludes.length) {
     if (match) match += excludes.map((x) => ` NOT ${x}`).join('');
     else notMatch = excludes.join(' OR ');
   }
-  return { match, notMatch, likes, notLikes, terms, excludes: excludes.length };
+  const likes = mixed.flatMap((m) => m.likes);
+  return { match, notMatch, mixed, likes, notLikes, terms, excludes: excludes.length };
 }
 
 // ---------- rowid 與內容雜湊 ----------
@@ -108,6 +117,19 @@ export const ftsRowid = (id) => fnv(String(id), 2166136261) * 65536 + (fnv(Strin
 export const textHash = (text) => fnv(text, 2166136261).toString(36) + fnv(text, 33554467).toString(36);
 
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
+export const MAX_PAGE = 50;
+/** 只收正整數，其餘用預設值 */
+const int = (v, dflt, min, max) => (/^\d{1,6}$/.test(v || '') ? Math.min(Math.max(Number(v), min), max) : dflt);
+/** D1 的 LIKE 樣式最長 50 bytes：扣掉前後 % 與跳脫字元，依 UTF-8 長度截斷 */
+const enc = new TextEncoder();
+export function cutBytes(v, max = 40) {
+  let out = '';
+  for (const ch of String(v).trim()) {
+    if (enc.encode(out + ch).length > max) break;
+    out += ch;
+  }
+  return out;
+}
 const VERDICTS = ['sponsored', 'exec', 'suspect', 'editorial'];
 
 /**
@@ -126,15 +148,15 @@ export function parseFilters(sp, sourceIds) {
     sources: list('source', sourceIds),
     verdicts: list('verdict', VERDICTS),
     industries: list('industry').map((x) => x.slice(0, 20)),
-    client: (sp.get('client') || '').slice(0, 40),
-    advertiser: (sp.get('advertiser') || '').slice(0, 60),
+    client: cutBytes(sp.get('client') || ''),
+    advertiser: cutBytes(sp.get('advertiser') || ''),
     author: (sp.get('author') || '').slice(0, 60),
     from,
     to,
     corrected: sp.get('corrected') === '1',
     sort,
-    page: Math.min(Math.max(Number(sp.get('page')) || 1, 1), 50),
-    size: Math.min(Math.max(Number(sp.get('size')) || 50, 10), 200),
+    page: int(sp.get('page'), 1, 1, MAX_PAGE),
+    size: int(sp.get('size'), 50, 10, 200),
   };
 }
 
@@ -155,9 +177,11 @@ export function buildWhere(f, q) {
     where.push('a.id NOT IN (SELECT id FROM articles_fts WHERE articles_fts MATCH ?)');
     args.push(q.notMatch);
   }
-  for (const ch of q.likes || []) {
-    where.push("(a.title LIKE ? ESCAPE '\\' OR a.summary LIKE ? ESCAPE '\\')");
-    args.push(likeOf(ch), likeOf(ch));
+  for (const m of q.mixed || []) {
+    const ors = [];
+    if (m.match) ors.push('a.id IN (SELECT id FROM articles_fts WHERE articles_fts MATCH ?)'), args.push(m.match);
+    for (const ch of m.likes) ors.push("a.title LIKE ? ESCAPE '\\' OR a.summary LIKE ? ESCAPE '\\'"), args.push(likeOf(ch), likeOf(ch));
+    where.push(`(${ors.join(' OR ')})`);
   }
   for (const ch of q.notLikes || []) {
     where.push("NOT (a.title LIKE ? ESCAPE '\\' OR a.summary LIKE ? ESCAPE '\\')");

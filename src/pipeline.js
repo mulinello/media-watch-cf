@@ -141,7 +141,7 @@ export async function handleFetch(env, { source, day, items, attempt = 0 }) {
     rt.stats.rescued = rescued.length;
     if (!rescued.length) await rt.db.setState(`blocked:${source}:${day}`, { at: Date.now() });
   }
-  await rt.db.upsertMany(rows);
+  await save(rt, rows);
   Object.assign(rt.stats, { items: items.length, stored: rows.length, kept: rows.filter((r) => r.kept).length });
   await rt.db.logRun(day, source, 'fetch', rt.stats, rt.warnings);
 }
@@ -165,14 +165,33 @@ export function judge(rt, item) {
   return out;
 }
 
+/**
+ * 寫回前再讀一次這批文章的人工更正：判定是拿這次執行開頭讀到的快照算的，
+ * 若中間有人剛更正或取消，以最新的為準重判，避免舊快照蓋掉。
+ */
+export async function save(rt, rows) {
+  if (!rows.length) return;
+  const fresh = await rt.db.overridesFor(rows.map((r) => r.id));
+  const map = (rt.ctx.overrides ||= new Map());
+  const out = rows.map((r) => {
+    const now = fresh.get(r.id);
+    const was = map.get(r.id);
+    if ((now?.at || '') === (was?.at || '')) return r;
+    if (now) map.set(r.id, now);
+    else map.delete(r.id);
+    return judge(rt, r);
+  });
+  await rt.db.upsertMany(out);
+  return out;
+}
+
 /** 作者歸類後重判他的既有文章 */
 export async function reclassifyAuthor(env, name) {
   const rt = await makeRuntime(env);
   rt.ctx = await rt.db.loadContext();
   const rows = await rt.db.articlesByAuthor(name);
-  const out = rows.map((r) => judge(rt, r));
-  await rt.db.upsertMany(out);
-  return out.length;
+  await save(rt, rows.map((r) => judge(rt, r)));
+  return rows.length;
 }
 
 /** 指定文章重判（人工更正後立即生效） */
@@ -180,7 +199,7 @@ export async function reclassifyIds(env, ids) {
   const rt = await makeRuntime(env);
   rt.ctx = await rt.db.loadContext();
   const rows = (await Promise.all(ids.map((id) => rt.db.articleById(id)))).filter(Boolean);
-  await rt.db.upsertMany(rows.map((r) => judge(rt, r)));
+  await save(rt, rows.map((r) => judge(rt, r)));
   return rows.length;
 }
 
@@ -231,7 +250,7 @@ async function fetchAllChunk(env, rt, src, { source, day, items, attempt }) {
     const row = build(rt, r.item, r.art);
     if (row) rows.push(row);
   }
-  await rt.db.upsertMany(rows);
+  await save(rt, rows);
   Object.assign(rt.stats, { items: items.length, stored: rows.length, kept: rows.filter((r) => r.kept).length });
   await rt.db.logRun(day, source, 'fetch', rt.stats, rt.warnings);
 }
@@ -240,8 +259,7 @@ export async function handleReclassify(env, { after }) {
   const rt = await makeRuntime(env);
   rt.ctx = await rt.db.loadContext();
   const rows = await rt.db.articlesAfter(after || '', RECLASSIFY_BATCH);
-  const out = rows.map((r) => judge(rt, r));
-  await rt.db.upsertMany(out);
+  const out = await save(rt, rows.map((r) => judge(rt, r))) || [];
   const changed = out.filter((r, i) => r.verdict !== rows[i].verdict || r.kept !== rows[i].kept).length;
   const st = (await rt.db.getState('reclassify')) || {};
   const done = rows.length < RECLASSIFY_BATCH;
