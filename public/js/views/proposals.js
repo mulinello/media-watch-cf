@@ -12,12 +12,15 @@ const BOARD = ['idea', 'researching', 'pitched', 'won', 'lost', 'dropped'];
 export default async function proposals({ go }) {
   // 使用紀錄：真的打開提案頁才記一次瀏覽（首頁預載不算）；端點還沒上線時略過
   api('/api/event', { page: 'proposals' }).catch(() => {});
+  const reloaded = sessionStorage.getItem('mw-prop-reloaded');
+  sessionStorage.removeItem('mw-prop-reloaded');
   const [list, users] = await Promise.all([api('/api/proposals'), api('/api/assignments').then((a) => a.users || [], (e) => (e instanceof ApiError && e.status !== 404 ? Promise.reject(e) : []))]);
   const who = (email) => (email === me.user ? '我' : users.find((u) => u.email === email)?.name || email);
   clientDatalist([...new Set(list.map((p) => p.client).filter(Boolean))]);
-  const refresh = () => go('proposals');
-  const industries = [...new Set(list.map((p) => p.industry).filter(Boolean))].sort();
   const box = el('div');
+  // 只在使用者還停在提案頁時重畫，已切到別頁就不把人拉回來
+  const refresh = () => box.isConnected && go('proposals');
+  const industries = [...new Set(list.map((p) => p.industry).filter(Boolean))].sort();
 
   const seg = el('div', { class: 'seg', role: 'group', 'aria-label': '進度' });
   const STATUS_GROUPS = [
@@ -44,6 +47,14 @@ export default async function proposals({ go }) {
   // 看板：拖卡片到另一欄就改進度；手指長按卡片再拖，鍵盤用左右鍵
   // 只改進度：帶上次讀到的 updated_at，別人剛改過時伺服器回 409，不會蓋掉他的修改。儲存中鎖住卡片，避免連續拖放
   const saving = new Set();
+  // 所有編輯入口共用儲存鎖：拖放存檔中不能開同一筆的編輯
+  const edit = (p) => !saving.has(p.id) && openProposal(p, refresh);
+  const reload = (msg) => {
+    if (!box.isConnected) return; // 已切到別頁：下次打開提案頁本來就會讀最新資料
+    toast(msg);
+    sessionStorage.setItem('mw-prop-reloaded', '1');
+    refresh();
+  };
   async function move(p, status, card) {
     if (saving.has(p.id)) return;
     const from = card.getBoundingClientRect();
@@ -54,14 +65,19 @@ export default async function proposals({ go }) {
     settle(box.querySelector(`[data-pid="${p.id}"]`), from);
     try {
       const r = await api('/api/proposals/status', { id: p.id, status, updated_at: p.updated_at });
-      if (r?.proposal) Object.assign(p, r.proposal);
+      if (!r?.proposal) {
+        p.status = old;
+        saving.delete(p.id);
+        reload('沒有確認到儲存結果，正在重新載入');
+        return;
+      }
+      Object.assign(p, r.proposal);
       toast(`「${p.title}」移到${STATUS[p.status] || p.status}`);
     } catch (e) {
       p.status = old;
       if (e.status === 409) {
-        toast('這筆提案剛被別人更新，已重新載入最新內容');
         saving.delete(p.id);
-        refresh();
+        reload('這筆提案剛被別人更新，正在重新載入');
         return;
       }
       toast(`沒有存到：${e.message}`);
@@ -89,8 +105,8 @@ export default async function proposals({ go }) {
               p.next_step ? el('span', { class: 'label' }, `下一步：${p.next_step}`) : null,
               el('span', { class: 'pc-foot' }, p.due ? el('span', { class: `num${OPEN_STATUS.includes(p.status) && Date.parse(p.due) < Date.now() - 86400e3 ? ' late' : ''}` }, p.due.slice(5).replace('-', '/')) : el('span'), el('span', { class: 'label' }, who(p.owner)))
             );
-            c.addEventListener('click', (e) => !c.dataset.justDragged && !c.classList.contains('saving') && !e.target.closest('a, button, input, select, textarea') && openProposal(p, refresh));
-            c.addEventListener('keydown', (e) => e.key === 'Enter' && e.target === c && !c.classList.contains('saving') && openProposal(p, refresh));
+            c.addEventListener('click', (e) => !c.dataset.justDragged && !e.target.closest('a, button, input, select, textarea') && edit(p));
+            c.addEventListener('keydown', (e) => e.key === 'Enter' && e.target === c && edit(p));
             if (!saving.has(p.id)) draggable(c, { onDrop: (z) => move(p, z, c), current: () => p.status, order: BOARD });
             return c;
           }),
@@ -147,7 +163,7 @@ export default async function proposals({ go }) {
             td('客戶', p.client ? el('a', { href: `#clients/${encodeURIComponent(p.client)}` }, p.client) : '', 'nowrap'),
             td('下一步', p.next_step || ''),
             td('預計', el('span', { class: 'num' }, p.due || '—'), 'nowrap'),
-            td('', el('button', { type: 'button', class: 'btn', onclick: () => openProposal(p, refresh) }, '編輯'), 'actions')
+            td('', el('button', { type: 'button', class: 'btn', disabled: saving.has(p.id) || null, onclick: () => edit(p) }, '編輯'), 'actions')
           )
         )
       )
@@ -156,6 +172,7 @@ export default async function proposals({ go }) {
   drawSeg();
   drawView();
   draw();
+  if (reloaded) toast('已載入最新的提案內容');
   return el(
     'div',
     {},
