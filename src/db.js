@@ -2,7 +2,6 @@
 import SIGNALS from '../config/signals.json' with { type: 'json' };
 import CLIENTS from '../config/clients.json' with { type: 'json' };
 import AUTHORS from '../config/authors.json' with { type: 'json' };
-import { indexText, buildWhere, orderBy } from './core/search.js';
 
 const now = () => new Date().toISOString();
 const twDay = (iso) => new Date(Date.parse(iso) + 8 * 3600e3).toISOString().slice(0, 10);
@@ -47,11 +46,9 @@ export class DB {
     const { results } = await this.d1.prepare('SELECT name, status FROM authors').all();
     const by = (s) => results.filter((r) => r.status === s).map((r) => r.name);
     const clients = (await this.getState('clients')) || CLIENTS;
-    const ov = await this.d1.prepare('SELECT article_id, verdict, advertiser, by_user FROM overrides').all();
     return {
       signals: SIGNALS,
       clients,
-      overrides: new Map(ov.results.map((r) => [r.article_id, r])),
       authors: {
         sponsored: [...new Set([...(AUTHORS.sponsored || []), ...by('sponsored')])],
         journalist: [...new Set([...(AUTHORS.journalist || []), ...by('journalist')])],
@@ -106,17 +103,13 @@ export class DB {
         this.d1
           .prepare('INSERT OR REPLACE INTO ledger (article_id, advertiser, is_client, industry, source, verdict, month, date, title, url) VALUES (?,?,?,?,?,?,?,?,?,?)')
           // 沒有發布日期的文章用第一次看到的台北日期（每日掃描，誤差一天內），不要退回月初
-          .bind(id, x.advertiser, x.isClient ? 1 : 0, x.industry, a.source, a.verdict, month, a.date || (a.firstSeen ? twDay(a.firstSeen) : null), (a.title || '').slice(0, 200), a.url)
+          .bind(id, x.advertiser, x.isClient ? 1 : 0, x.industry, a.source, a.verdict, month, a.date || twDay(a.firstSeen || now()), (a.title || '').slice(0, 200), a.url)
       ),
     ];
   }
-  /** 全文索引：先刪再寫，重判時內容（客戶、廣告主）改變也會跟著更新 */
-  ftsStmts(a) {
-    return [this.d1.prepare('DELETE FROM articles_fts WHERE id = ?').bind(a.id), this.d1.prepare('INSERT INTO articles_fts (id, terms) VALUES (?, ?)').bind(a.id, indexText(a))];
-  }
   async upsertMany(rows) {
     if (!rows.length) return;
-    const stmts = rows.flatMap((r) => [this.upsertStmt(r), ...this.ledgerStmts(r), ...this.ftsStmts(r)]);
+    const stmts = rows.flatMap((r) => [this.upsertStmt(r), ...this.ledgerStmts(r)]);
     for (let i = 0; i < stmts.length; i += 100) await this.d1.batch(stmts.slice(i, i + 100));
   }
 
@@ -284,24 +277,16 @@ export class DB {
     return results.map((r) => r.name);
   }
 
-  /**
-   * 一般報導與未收錄的文章 retentionDays 天後刪除（只用來判斷「看過沒」）；
-   * 廣編、疑似廣編、高層專訪是搜尋的主體，保留 archiveDays 天。收藏過、人工更正過的不刪。
-   */
-  async prune(retentionDays, archiveDays = 1095) {
+  async prune(retentionDays) {
     const cut = new Date(Date.now() - retentionDays * 86400e3).toISOString();
-    const cutArchive = new Date(Date.now() - archiveDays * 86400e3).toISOString();
+    // 任何人收藏過的文章都不刪（收藏改為每人一份：user_saved）
     const r = await this.d1
-      .prepare(
-        `DELETE FROM articles WHERE id NOT IN (SELECT article_id FROM user_saved) AND id NOT IN (SELECT article_id FROM overrides)
-           AND ((first_seen < ? AND (date IS NULL OR date < ?) AND (kept = 0 OR verdict = 'editorial'))
-             OR (first_seen < ? AND (date IS NULL OR date < ?)))`
-      )
-      .bind(cut, cut, cutArchive, cutArchive)
+      .prepare('DELETE FROM articles WHERE first_seen < ? AND (date IS NULL OR date < ?) AND id NOT IN (SELECT article_id FROM user_saved)')
+      .bind(cut, cut)
       .run();
-    await this.d1.prepare('DELETE FROM articles_fts WHERE id NOT IN (SELECT id FROM articles)').run();
     await this.d1.prepare('DELETE FROM runs WHERE at < ?').bind(cut).run();
-    await this.d1.prepare('DELETE FROM audit WHERE at < ?').bind(cutArchive).run();
+    // 使用紀錄保留三年
+    await this.d1.prepare('DELETE FROM audit WHERE at < ?').bind(new Date(Date.now() - 1095 * 86400e3).toISOString()).run();
     return r.meta?.changes || 0;
   }
 
@@ -405,66 +390,6 @@ export class DB {
     }
     for (const r of byDay.results) if (people.get(r.user_email)) people.get(r.user_email).days = r.days;
     return { days, since, people: [...people.values()].sort((a, b) => (b.last || '').localeCompare(a.last || '')), perDay: perDay.results, terms: terms.results };
-  }
-
-  // ---------- 搜尋 ----------
-  async search(f, q) {
-    const w = buildWhere(f, q);
-    const total = (await this.d1.prepare(`SELECT COUNT(*) AS n FROM articles a WHERE ${w.sql}`).bind(...w.args).first())?.n || 0;
-    const { results } = await this.d1
-      .prepare(
-        `SELECT a.*, o.verdict AS ov_verdict, o.advertiser AS ov_advertiser, o.note AS ov_note, o.by_user AS ov_by, o.at AS ov_at
-         FROM articles a LEFT JOIN overrides o ON o.article_id = a.id
-         WHERE ${w.sql} ORDER BY ${orderBy(f)} LIMIT ? OFFSET ?`
-      )
-      .bind(...w.args, f.size, (f.page - 1) * f.size)
-      .all();
-    // 分面計數：不套媒體、判定、產業三個條件，讓使用者看得到切換後會有幾篇
-    const base = buildWhere({ ...f, sources: [], verdicts: [], industries: [] }, q);
-    const [sv, ind] = await Promise.all([
-      this.d1.prepare(`SELECT a.source, a.verdict, COUNT(*) AS n FROM articles a WHERE ${base.sql} GROUP BY a.source, a.verdict`).bind(...base.args).all(),
-      this.d1.prepare(`SELECT j.value AS industry, COUNT(*) AS n FROM articles a, json_each(a.industries) j WHERE ${base.sql} GROUP BY j.value ORDER BY n DESC LIMIT 30`).bind(...base.args).all(),
-    ]);
-    const ids = results.map((r) => r.id);
-    const adv = new Map();
-    for (let i = 0; i < ids.length; i += 90) {
-      const part = ids.slice(i, i + 90);
-      const { results: lr } = await this.d1
-        .prepare(`SELECT article_id, advertiser, is_client FROM ledger WHERE advertiser <> '' AND article_id IN (${part.map(() => '?').join(',')})`)
-        .bind(...part)
-        .all();
-      for (const r of lr) adv.set(r.article_id, [...(adv.get(r.article_id) || []), { name: r.advertiser, isClient: !!r.is_client }]);
-    }
-    return {
-      total,
-      items: results.map((r) => ({
-        ...this.rowToItem(r),
-        advertisers: adv.get(r.id) || [],
-        override: r.ov_by ? { verdict: r.ov_verdict, advertiser: r.ov_advertiser, note: r.ov_note, by: r.ov_by, at: r.ov_at } : null,
-      })),
-      facets: { sourceVerdict: sv.results, industries: ind.results },
-    };
-  }
-  async articleById(id) {
-    const r = await this.d1.prepare('SELECT * FROM articles WHERE id = ?').bind(id).first();
-    return r ? this.rowToItem(r) : null;
-  }
-  async ftsCount() {
-    return (await this.d1.prepare('SELECT COUNT(*) AS n FROM articles_fts').first())?.n || 0;
-  }
-
-  // ---------- 人工更正 ----------
-  async setOverride(id, { verdict = null, advertiser = null, note = null }, by) {
-    await this.d1
-      .prepare(
-        `INSERT INTO overrides (article_id, verdict, advertiser, note, by_user, at) VALUES (?,?,?,?,?,?)
-         ON CONFLICT(article_id) DO UPDATE SET verdict = excluded.verdict, advertiser = excluded.advertiser, note = excluded.note, by_user = excluded.by_user, at = excluded.at`
-      )
-      .bind(id, verdict, advertiser, note, by, now())
-      .run();
-  }
-  async clearOverride(id) {
-    await this.d1.prepare('DELETE FROM overrides WHERE article_id = ?').bind(id).run();
   }
 
   // ---------- 客戶分級 ----------
@@ -594,35 +519,5 @@ export class DB {
     return r.meta?.changes || 0;
   }
 
-  // ---------- 團隊情報 ----------
-  async intel({ industry = null, client = null, limit = 300 } = {}) {
-    const where = [];
-    const args = [];
-    if (industry) where.push('industry = ?'), args.push(industry);
-    if (client) where.push('EXISTS (SELECT 1 FROM json_each(intel.clients) j WHERE j.value = ?)'), args.push(client);
-    const { results } = await this.d1
-      .prepare(`SELECT * FROM intel ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY COALESCE(date, created_at) DESC LIMIT ?`)
-      .bind(...args, limit)
-      .all();
-    return results.map((r) => ({ ...r, clients: J(r.clients, []) }));
-  }
-  async intelById(id) {
-    const r = await this.d1.prepare('SELECT * FROM intel WHERE id = ?').bind(id).first();
-    return r ? { ...r, clients: J(r.clients, []) } : null;
-  }
-  async putIntel(x, by) {
-    const t = now();
-    await this.d1
-      .prepare(
-        `INSERT INTO intel (id, industry, clients, kind, title, url, date, facts, inference, angle, created_by, created_at, updated_at)
-         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)
-         ON CONFLICT(id) DO UPDATE SET industry = excluded.industry, clients = excluded.clients, kind = excluded.kind, title = excluded.title,
-           url = excluded.url, date = excluded.date, facts = excluded.facts, inference = excluded.inference, angle = excluded.angle, updated_at = excluded.updated_at`
-      )
-      .bind(x.id, x.industry, JSON.stringify(x.clients || []), x.kind, x.title, x.url, x.date, x.facts, x.inference, x.angle, by, t, t)
-      .run();
-  }
-  async deleteIntel(id) {
-    await this.d1.prepare('DELETE FROM intel WHERE id = ?').bind(id).run();
-  }
+
 }

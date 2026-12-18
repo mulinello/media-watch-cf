@@ -391,3 +391,40 @@ ul.campaigns ul.plain { padding-left: var(--sp-3); }
   .g-row { grid-template-columns: 1fr; gap: var(--sp-1); }
   .g-axis > span:first-child { display: none; }
 }
+
+/* 使用狀況：每日使用人數橫條、熱門搜尋字、左右兩欄 */
+.two-col { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-5); }
+ul.bars { list-style: none; margin: 0; padding: 0; background: var(--c-surface); border-top: 2px solid var(--c-ink); }
+ul.bars li { display: grid; grid-template-columns: 48px minmax(0, 1fr) auto; gap: var(--sp-2); align-items: center; padding: 2px var(--sp-3); font-size: var(--text-label); }
+ul.bars .bar { display: block; height: 10px; min-width: 2px; background: var(--c-accent); }
+ol.terms { margin: 0; padding: var(--sp-2) var(--sp-3) var(--sp-2) calc(var(--sp-3) + 1.5em); background: var(--c-surface); border-top: 2px solid var(--c-ink); }
+ol.terms li { padding: 2px 0; }
+label.check { display: inline-flex; align-items: center; gap: var(--sp-1); cursor: pointer; }
+.table tr.muted td { color: var(--c-muted); }
+
+/* 客戶 x 業務總表：格子按鈕 */
+.matrix-wrap { overflow-x: auto; }
+.table.assign-grid th.mx, .table.assign-grid td.mx { text-align: center; width: 64px; }
+.table.assign-grid td.mx .why { display: block; font-size: var(--text-label); color: var(--c-muted); }
+.pick { all: unset; cursor: pointer; display: inline-block; min-width: 40px; height: 28px; line-height: 28px; padding: 0 var(--sp-1); border: 1px solid var(--c-line); border-radius: var(--r-1); font-size: var(--text-label); color: var(--c-muted); text-align: center; }
+.pick:hover { border-color: var(--c-ink); }
+.pick.lead { background: var(--c-ink); border-color: var(--c-ink); color: var(--c-on-ink); font-weight: 700; }
+.pick.support { background: var(--c-accent-tint); border-color: var(--c-accent); color: var(--c-accent); }
+.pick[disabled] { opacity: .5; cursor: progress; }
+.m-only { display: none; }
+
+/* 欄位多的表格：平板時表頭可換行、縮小間距，避免橫向捲動 */
+@media (min-width: 768px) and (max-width: 1179px) {
+  .table.tight th { white-space: normal; }
+  .table.tight th, .table.tight td { padding: var(--sp-2); }
+}
+
+@media (max-width: 767px) {
+  .two-col { grid-template-columns: 1fr; gap: 0; }
+  .matrix-wrap { overflow: visible; }
+  .table.assign-grid td.mx { width: 100%; text-align: left; }
+  .table.assign-grid td.mx.unset { display: none; }
+  .table.assign-grid td.mx .why { display: inline; margin-left: var(--sp-2); }
+  .table.assign-grid td.m-only { display: block; }
+  .table.assign-grid td.m-only.blank { display: none; }
+}

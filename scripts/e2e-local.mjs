@@ -136,6 +136,30 @@ try {
   assert.ok(sum.split('\n').length <= 50);
   console.log('\n--- /api/summary ---\n' + sum);
 
+  // 9. 多人使用：禁止爬蟲、帳號、客戶指派、使用紀錄
+  const robots = await fetch(base + '/robots.txt');
+  assert.equal(robots.status, 200);
+  assert.match(await robots.text(), /User-agent: \*\nDisallow: \//);
+  assert.match((await get('/api/runs')).headers.get('x-robots-tag') || '', /noindex/);
+  const post = (p, b) => fetch(base + p, { method: 'POST', headers: { authorization: `Bearer ${TOKEN}`, 'content-type': 'application/json' }, body: JSON.stringify(b) });
+  assert.equal((await post('/api/users', { email: 'vp@example.com', role: 'vp' })).status, 400, '副總經理沒部門要擋');
+  assert.equal((await post('/api/users', { email: 'vp@example.com', name: '副總', role: 'vp', dept: '公傳' })).status, 200);
+  assert.equal((await post('/api/users', { email: 'sales@example.com', name: '小王', role: 'sales', dept: '公傳' })).status, 200);
+  const team = await (await get('/api/users')).json();
+  assert.ok(team.users.some((u) => u.email === 'sales@example.com') && team.departments.includes('企整'));
+  assert.equal((await post('/api/assign', { client: '台電', email: 'nobody@example.com', role: 'lead' })).status, 400, '沒帳號不能指派');
+  assert.equal((await post('/api/assign', { client: '台電', email: 'sales@example.com', role: 'lead' })).status, 200);
+  assert.equal((await post('/api/assign', { client: '台電', email: 'vp@example.com', role: 'lead' })).status, 200);
+  const asg = await (await get('/api/assignments')).json();
+  const tpc = asg.clients.find((c) => c.name === '台電');
+  assert.deepEqual(Object.fromEntries(tpc.assignees.map((x) => [x.email, x.role])), { 'vp@example.com': 'lead', 'sales@example.com': 'support' }, '新主責上任，原主責改協同');
+  assert.ok(asg.canAssign && asg.scope === 'all' && asg.users.length === 2);
+  const audit = await (await get('/api/audit?changes=1')).json();
+  assert.ok(audit.some((r) => r.action === 'client.assign' && r.target === '台電') && audit.some((r) => r.action === 'user.add'), '指派與新增帳號要留紀錄');
+  const usage = await (await get('/api/usage?days=7')).json();
+  assert.ok(usage.people.some((x) => x.email === 'sales@example.com') && usage.canSeeLog);
+  assert.match(await (await get('/api/audit.csv')).text(), /client\.assign|指派客戶/);
+
   // 8. 收尾 cron
   await fetch(`${base}/__scheduled?cron=${encodeURIComponent('0 4 * * *')}`);
   await sleep(3000);

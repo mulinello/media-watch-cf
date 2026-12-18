@@ -1,4 +1,4 @@
--- 多人使用版：帳號角色、個人收藏、提案、客戶筆記、團隊情報、人工更正、操作紀錄、全文索引
+-- 多人使用版：帳號角色與部門、個人收藏、提案、客戶筆記、客戶分級與指派、使用紀錄
 
 -- 帳號：管理員在「帳號管理」頁維護。wrangler.jsonc 的 ADMIN_EMAILS 永遠是管理員（避免把自己鎖在門外），
 -- ALLOWED_EMAILS 裡的帳號第一次登入時自動建為業務。
@@ -121,34 +121,6 @@ CREATE TABLE IF NOT EXISTS client_assign (
 );
 CREATE INDEX IF NOT EXISTS idx_client_assign_user ON client_assign (user_email);
 
--- 團隊情報：同事手動記下的官方消息、新聞、活動；事實、推論、提案切角分欄
-CREATE TABLE IF NOT EXISTS intel (
-  id TEXT PRIMARY KEY,
-  industry TEXT,
-  clients TEXT NOT NULL DEFAULT '[]',
-  kind TEXT NOT NULL DEFAULT 'news' CHECK (kind IN ('official', 'news', 'event', 'partnership', 'other')),
-  title TEXT NOT NULL,
-  url TEXT,
-  date TEXT,
-  facts TEXT,
-  inference TEXT,
-  angle TEXT,
-  created_by TEXT NOT NULL,
-  created_at TEXT NOT NULL,
-  updated_at TEXT NOT NULL
-);
-CREATE INDEX IF NOT EXISTS idx_intel_industry_date ON intel (industry, date);
-
--- 人工更正：同事改判定或補廣告主，之後自動掃描與全庫重判都沿用
-CREATE TABLE IF NOT EXISTS overrides (
-  article_id TEXT PRIMARY KEY,
-  verdict TEXT CHECK (verdict IS NULL OR verdict IN ('sponsored', 'exec', 'suspect', 'editorial')),
-  advertiser TEXT,
-  note TEXT,
-  by_user TEXT NOT NULL,
-  at TEXT NOT NULL
-);
-
 -- 使用紀錄：誰在什麼時候看了什麼、改了什麼（action 以 view. 開頭為瀏覽，其餘為異動）。
 -- 管理員看逐筆紀錄；總經理、副總經理只看統計（副總經理限本部門）。筆記內容不寫進來，只記動作
 CREATE TABLE IF NOT EXISTS audit (
@@ -161,7 +133,3 @@ CREATE TABLE IF NOT EXISTS audit (
 );
 CREATE INDEX IF NOT EXISTS idx_audit_at ON audit (at);
 CREATE INDEX IF NOT EXISTS idx_audit_user_at ON audit (user_email, at);
-
--- 全文索引：中文用雙字切詞（「全聯福利」→ 全聯 聯福 福利），英數用小寫單字。
--- 內容由程式在寫入文章時產生（src/core/search.js），全庫重判時會補齊舊文章。
-CREATE VIRTUAL TABLE IF NOT EXISTS articles_fts USING fts5(id UNINDEXED, terms, tokenize = 'unicode61 remove_diacritics 0');

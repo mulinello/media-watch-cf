@@ -37,4 +37,3 @@ export const cleanEmail = (s) => {
   return EMAIL.test(v) ? v : null;
 };
 export const oneOf = (v, list, dflt) => (list.includes(v) ? v : dflt);
-export const strList = (a, max, len) => (Array.isArray(a) ? a.map((x) => clean(x, len)).filter(Boolean).slice(0, max) : []);

@@ -155,23 +155,12 @@ function build(rt, item, art) {
 }
 
 /** 判定＋收錄＋廣告主歸戶；抓取與重判共用 */
-export function judge(rt, item) {
-  const c = applyOverride(classify(item, rt.ctx), rt.ctx.overrides?.get(item.id));
+function judge(rt, item) {
+  const c = classify(item, rt.ctx);
   const out = { ...item, ...c, kept: shouldKeep(c, rt.settings) };
   rt.idx ||= clientIndex(rt.ctx.clients);
-  const ov = rt.ctx.overrides?.get(item.id);
-  out.advertisers = ov?.advertiser
-    ? ['sponsored', 'exec'].includes(out.verdict)
-      ? [{ advertiser: ov.advertiser, isClient: rt.idx.has(ov.advertiser), industry: rt.idx.get(ov.advertiser) || (out.industries || [])[0] || null }]
-      : []
-    : advertisersOf(out, rt.ctx, rt.idx);
+  out.advertisers = advertisersOf(out, rt.ctx, rt.idx);
   return out;
-}
-
-/** 人工更正優先於規則：判定改掉、依據前面註明是誰改的；規則的依據保留在後面供對照 */
-export function applyOverride(c, ov) {
-  if (!ov?.verdict) return c;
-  return { ...c, verdict: ov.verdict, score: ov.verdict === 'editorial' ? 0 : 100, reasons: [`人工更正（${ov.by_user}）`, ...(c.reasons || []).filter((r) => !r.startsWith('人工更正'))], pendingAuthor: null };
 }
 
 /** 作者歸類後重判他的既有文章 */
@@ -182,15 +171,6 @@ export async function reclassifyAuthor(env, name) {
   const out = rows.map((r) => judge(rt, r));
   await rt.db.upsertMany(out);
   return out.length;
-}
-
-/** 指定文章重判（人工更正後立即生效） */
-export async function reclassifyIds(env, ids) {
-  const rt = await makeRuntime(env);
-  rt.ctx = await rt.db.loadContext();
-  const rows = (await Promise.all(ids.map((id) => rt.db.articleById(id)))).filter(Boolean);
-  await rt.db.upsertMany(rows.map((r) => judge(rt, r)));
-  return rows.length;
 }
 
 // ---------- 全庫重判：改了客戶名單或判定規則後，用佇列分批重判所有文章 ----------

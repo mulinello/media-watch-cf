@@ -1,15 +1,14 @@
 // Worker 進入點：HTTP（儀表板 API）、cron（每日掃描與收尾）、佇列（分塊抓取）。
 import { authenticate, authenticatePage, can, forgetUser, ROLES } from './auth.js';
 import { DB, newId } from './db.js';
-import { startScan, handleDiscover, handleFetch, reclassifyAuthor, reclassifyIds, makeRuntime, startReclassify, handleReclassify } from './pipeline.js';
-import { parseQuery, parseFilters } from './core/search.js';
+import { startScan, handleDiscover, handleFetch, reclassifyAuthor, makeRuntime, startReclassify, handleReclassify } from './pipeline.js';
 import { summarizeAdvertisers } from './core/advertisers.js';
 import { summarizeStats, parseRange, statsCsv } from './core/stats.js';
 import { campaignsByAdvertiser } from './core/campaigns.js';
 import { buildDashboard, dashRange, timelineCampaigns } from './core/dashboard.js';
 import { finalize, summary, overview } from './report.js';
 import SETTINGS from '../config/settings.json' with { type: 'json' };
-import { validateClients, clean, cleanDay, cleanUrl, cleanText, cleanEmail, oneOf, strList } from './validate.js';
+import { validateClients, clean, cleanDay, cleanUrl, cleanText, cleanEmail, oneOf } from './validate.js';
 
 const SEC = {
   'x-content-type-options': 'nosniff',
@@ -61,62 +60,13 @@ async function scopeOf(a, db) {
   return [a.user];
 }
 const PROPOSAL_STATUS = ['idea', 'researching', 'pitched', 'won', 'lost', 'dropped'];
-const INTEL_KINDS = ['official', 'news', 'event', 'partnership', 'other'];
 const TIERS = ['key', 'prospect', 'review'];
 
-/** 多人使用版的新端點：搜尋、帳號、提案、筆記、情報、人工更正、客戶分級 */
+/** 多人使用版的新端點：帳號與部門、客戶指派、客戶分級、提案、筆記、使用紀錄 */
 async function teamApi(req, env, url, a, db) {
   const p = url.pathname;
   const m = req.method;
   const me = a.user;
-
-  if (p === '/api/search' && m === 'GET') {
-    const f = parseFilters(url.searchParams, SOURCE_IDS);
-    const q = parseQuery(f.q);
-    const r = await db.search(f, q);
-    return json({ ...r, page: f.page, size: f.size, terms: q.terms, names: Object.fromEntries(SOURCE_IDS.map((s) => [s, SETTINGS.sources[s].name])), indexed: await db.ftsCount() });
-  }
-  if (p === '/api/search.csv' && m === 'GET') {
-    const f = { ...parseFilters(url.searchParams, SOURCE_IDS), page: 1, size: 200 };
-    const q = parseQuery(f.q);
-    const all = [];
-    for (let page = 1; page <= 10; page++) {
-      const r = await db.search({ ...f, page }, q);
-      all.push(...r.items);
-      if (r.items.length < f.size) break;
-    }
-    const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
-    const head = ['媒體', '判定', '日期', '標題', '作者', '廣告主', '產業', '客戶', '判定依據', '網址'];
-    const LBL = { sponsored: '確定廣編', exec: '高層專訪', suspect: '疑似廣編', editorial: '一般報導' };
-    const body = all.map((r) =>
-      [SETTINGS.sources[r.source]?.name, LBL[r.verdict], r.date?.slice(0, 10), r.title, r.author, r.advertisers.map((x) => x.name).join('、'), r.industries.join('、'), r.clients.join('、'), r.reasons.join('；'), r.url].map(esc).join(',')
-    );
-    return new Response('\ufeff' + [head.join(','), ...body].join('\n'), {
-      headers: { 'content-type': 'text/csv; charset=utf-8', 'content-disposition': 'attachment; filename="media-watch-search.csv"', ...SEC },
-    });
-  }
-
-  // 人工更正：判定與廣告主。清除時回到規則判定
-  if (p === '/api/override' && m === 'POST') {
-    if (!can(a, 'sales')) return forbid('sales');
-    const b = await readJson(req);
-    const id = clean(b.id, 300);
-    const art = id && (await db.articleById(id));
-    if (!art) return json({ error: '找不到文章' }, 404);
-    if (b.clear) {
-      await db.clearOverride(id);
-      await db.audit(me, 'override.clear', id, { title: art.title });
-    } else {
-      const verdict = b.verdict == null || b.verdict === '' ? null : oneOf(b.verdict, ['sponsored', 'exec', 'suspect', 'editorial'], undefined);
-      if (verdict === undefined) return json({ error: '判定值不正確' }, 400);
-      const advertiser = clean(b.advertiser, 60) || null;
-      if (!verdict && !advertiser) return json({ error: '需要判定或廣告主' }, 400);
-      await db.setOverride(id, { verdict, advertiser, note: clean(b.note, 200) || null }, me);
-      await db.audit(me, 'override.set', id, { title: art.title, from: art.verdict, verdict, advertiser });
-    }
-    await reclassifyIds(env, [id]);
-    return json({ ok: true, article: await db.articleById(id) });
-  }
 
   // 帳號
   if (p === '/api/users' && m === 'GET') {
@@ -165,6 +115,18 @@ async function teamApi(req, env, url, a, db) {
         limit: Math.min(Number(url.searchParams.get('limit')) || 500, 2000),
       })
     );
+  }
+  if (p === '/api/audit.csv' && m === 'GET') {
+    if (!can(a, 'admin')) return forbid('admin');
+    const days = Math.min(Math.max(Number(url.searchParams.get('days')) || 30, 1), 365);
+    const rows = await db.auditLog({ user: cleanEmail(url.searchParams.get('user')), days, limit: 20000 });
+    const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+    const tw = (iso) => new Date(Date.parse(iso) + 8 * 3600e3).toISOString().replace('T', ' ').slice(0, 19);
+    const body = rows.map((r) => [tw(r.at), r.user_email, r.action, r.target, r.detail ? JSON.stringify(r.detail) : ''].map(esc).join(','));
+    await db.audit(me, 'export.audit', null, { days });
+    return new Response('\ufeff' + ['時間（台北）,帳號,行為,對象,細節', ...body].join('\n'), {
+      headers: { 'content-type': 'text/csv; charset=utf-8', 'content-disposition': `attachment; filename="usage-log-${days}d.csv"`, ...SEC },
+    });
   }
   // 使用統計（每人各類行為次數、使用天數、最後使用）：主管與管理者
   if (p === '/api/usage' && m === 'GET') {
@@ -237,9 +199,14 @@ async function teamApi(req, env, url, a, db) {
     // 副總經理只能指派（或取消）本部門的業務
     const scope = await scopeOf(a, db);
     if (scope && !scope.includes(email)) return json({ error: '只能指派給本部門的同仁' }, 403);
+    const current = (await db.assignments()).filter((r) => r.client === client);
+    // 設主責會把原主責改為協同；原主責在其他部門時，副總經理不能動到他
+    if (role === 'lead' && scope && current.some((r) => r.role === 'lead' && r.user_email !== email && !scope.includes(r.user_email)))
+      return json({ error: '這家客戶的主責在其他部門，請總經理或管理員調整' }, 409);
     await db.setAssign(client, email, role, me);
     await db.audit(me, role ? 'client.assign' : 'client.unassign', client, { email, role });
-    return json({ ok: true, assignees: (await db.assignments()).filter((r) => r.client === client) });
+    const after = (await db.assignments()).filter((r) => r.client === client && (!scope || scope.includes(r.user_email)));
+    return json({ ok: true, assignees: after.map((r) => ({ email: r.user_email, role: r.role, by: r.assigned_by, at: r.assigned_at })) });
   }
 
   // 客戶研究室：相關文章、檔期、提案、我的筆記
@@ -255,12 +222,11 @@ async function teamApi(req, env, url, a, db) {
     }
     const aliases = entry?.aliases || [];
     const scope = await scopeOf(a, db);
-    const [articles, camp, proposals, notes, intel, meta, assigns] = await Promise.all([
+    const [articles, camp, proposals, notes, meta, assigns] = await Promise.all([
       db.clientArticles(name, aliases),
       db.ledgerForCampaigns({ advertiser: name }),
       db.proposals({ client: name, owners: scope }),
       db.notes(name, scope),
-      db.intel({ client: name, limit: 50 }),
       db.clientMeta(),
       db.assignments(),
     ]);
@@ -276,7 +242,6 @@ async function teamApi(req, env, url, a, db) {
       campaigns: c?.campaigns || [],
       proposals,
       notes,
-      intel,
       names: Object.fromEntries(SOURCE_IDS.map((s) => [s, SETTINGS.sources[s].name])),
     });
   }
@@ -342,60 +307,6 @@ async function teamApi(req, env, url, a, db) {
     return json({ ok: true, id });
   }
 
-  // 團隊情報
-  if (p === '/api/intel' && m === 'GET') return json(await db.intel({ industry: clean(url.searchParams.get('industry'), 20) || null, client: clean(url.searchParams.get('client'), 40) || null }));
-  if (p === '/api/intel' && m === 'POST') {
-    if (!can(a, 'sales')) return forbid('sales');
-    const b = await readJson(req);
-    const id = clean(b.id, 60);
-    const prev = id ? await db.intelById(id) : null;
-    if (id && !prev) return json({ error: '找不到這則情報' }, 404);
-    if (b.delete) {
-      if (!prev) return json({ error: '缺少 id' }, 400);
-      if (prev.created_by !== me && !can(a, 'admin')) return json({ error: '只有建立者或管理者能刪除' }, 403);
-      await db.deleteIntel(id);
-      await db.audit(me, 'intel.delete', id, { title: prev.title });
-      return json({ ok: true });
-    }
-    const title = clean(b.title, 200);
-    if (!title) return json({ error: '情報需要標題' }, 400);
-    const url2 = cleanUrl(b.url);
-    if (b.url && !url2) return json({ error: '來源網址需為 https' }, 400);
-    const row = {
-      id: prev?.id || newId(),
-      industry: clean(b.industry, 20) || null,
-      clients: strList(b.clients, 10, 40),
-      kind: oneOf(b.kind, INTEL_KINDS, 'news'),
-      title,
-      url: url2,
-      date: cleanDay(b.date),
-      facts: cleanText(b.facts, 3000) || null,
-      inference: cleanText(b.inference, 2000) || null,
-      angle: cleanText(b.angle, 2000) || null,
-    };
-    await db.putIntel(row, me);
-    await db.audit(me, prev ? 'intel.update' : 'intel.add', row.id, { title });
-    return json({ ok: true, intel: await db.intelById(row.id) });
-  }
-  // 產業雷達：各產業近 days 天的競媒議題（客戶、媒體、判定分布與代表文章）
-  if (p === '/api/industry' && m === 'GET') {
-    const days = [7, 30, 90].includes(Number(url.searchParams.get('days'))) ? Number(url.searchParams.get('days')) : 30;
-    const rows = await db.hits({ days, limit: 3000 });
-    const by = new Map();
-    for (const h of rows) {
-      if (h.verdict === 'editorial' && !h.clients.length) continue;
-      for (const ind of h.industries.length ? h.industries : ['未分類']) {
-        let g = by.get(ind);
-        if (!g) by.set(ind, (g = { industry: ind, n: 0, clients: {}, sources: {}, verdicts: {}, top: [] }));
-        g.n++;
-        for (const c of h.clients) g.clients[c] = (g.clients[c] || 0) + 1;
-        g.sources[h.source] = (g.sources[h.source] || 0) + 1;
-        g.verdicts[h.verdict] = (g.verdicts[h.verdict] || 0) + 1;
-        if (g.top.length < 5) g.top.push({ id: h.id, title: h.title, url: h.url, source: h.source, verdict: h.verdict, date: h.date });
-      }
-    }
-    return json({ days, industries: [...by.values()].sort((x, y) => y.n - x.n), names: Object.fromEntries(SOURCE_IDS.map((s) => [s, SETTINGS.sources[s].name])) });
-  }
   return null;
 }
 
@@ -534,10 +445,11 @@ async function api(req, env, url, a) {
 // 瀏覽紀錄：只記「使用者主動做的事」（開啟系統、搜尋、看客戶、看報表、匯出），不記畫面內的輔助請求
 const VIEW_ACTIONS = {
   '/api/me': 'view.open',
+  // 搜尋與產業雷達由各自的功能上線後也會落在這裡（路徑相同就會自動記）
   '/api/search': 'view.search',
   '/api/search.csv': 'export.search',
   '/api/client': 'view.client',
-  '/api/industry': 'view.industry',
+  '/api/assignments': 'view.assignments',
   '/api/dashboard': 'view.dashboard',
   '/api/advertisers': 'view.advertisers',
   '/api/advertiser': 'view.advertiser',
@@ -579,7 +491,7 @@ export default {
     try {
       if (url.pathname === '/api/me' && req.method === 'GET') {
         if (a.via === 'access') await new DB(env.DB).touchUser(a.user).catch((e) => console.warn('last_seen 寫入失敗', e));
-        return json({ user: a.user, name: a.name || '', role: a.role, via: a.via });
+        return json({ user: a.user, name: a.name || '', role: a.role, dept: a.dept || null, via: a.via });
       }
       if (req.method === 'GET') ctx?.waitUntil?.(logView(env, a, url));
       return await api(req, env, url, a);
