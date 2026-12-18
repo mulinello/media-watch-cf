@@ -2,6 +2,11 @@
 //   儀表板頁面：只接受 Cloudflare Access，登入方式設為 Google（免費方案 50 人以內）。
 //     程式自己驗證 Cf-Access-Jwt-Assertion 的簽章、aud、到期時間，並比對 ALLOWED_EMAILS。
 //   API：同上，另可用 ADMIN_TOKEN（Bearer）給排程工具或 AI 助理呼叫。
+//   帳號與角色（多人使用版）：
+//     ADMIN_EMAILS（wrangler.jsonc）永遠是管理者，不會被停權，避免把自己鎖在門外。
+//     users 表（管理者在「團隊」頁維護）決定其他人的角色與停權。
+//     ALLOWED_EMAILS 是改版前的名單：第一次登入時自動建為「業務」。
+//   角色：admin 管理員（群組）全部權限，含逐筆操作紀錄；gm 總經理看全部業務；vp 副總經理看本部門業務；sales 業務只看自己。
 let certCache = { at: 0, keys: [] };
 
 const b64urlToBytes = (s) => {
@@ -58,6 +63,59 @@ export function emailAllowed(email, list) {
     .some((x) => (x.startsWith('@') ? e.endsWith(x) : e === x));
 }
 
+export const ROLES = ['admin', 'gm', 'vp', 'sales'];
+// 副總經理、總經理：指派客戶、看所轄業務的客戶、提案、筆記與使用統計；不能管帳號、不能觸發掃描與重判
+const RANK = { sales: 1, vp: 2, gm: 3, admin: 4 };
+export const can = (u, need) => (RANK[u?.role] || 0) >= RANK[need];
+
+const userCache = new Map(); // email → { at, u }
+export function forgetUser(email) {
+  userCache.delete(String(email || '').toLowerCase());
+}
+
+/** email → { email, name, role } 或 { status, error }。查 D1，結果快取 30 秒 */
+export async function resolveUser(email, env) {
+  const e = String(email || '').toLowerCase();
+  if (!e) return { status: 401, error: '登入資訊無效' };
+  const hit = userCache.get(e);
+  if (hit && Date.now() - hit.at < 30e3) return hit.u;
+  const isOwner = emailAllowed(e, env.ADMIN_EMAILS || '') && !!env.ADMIN_EMAILS;
+  let u;
+  if (!env.DB) {
+    u = isOwner || emailAllowed(e, env.ALLOWED_EMAILS) ? { email: e, name: '', role: isOwner ? 'admin' : 'sales', dept: null } : { status: 403, error: `${e} 沒有使用權限` };
+  } else {
+    let row = await env.DB.prepare('SELECT email, name, role, dept, status FROM users WHERE email = ?').bind(e).first();
+    if (isOwner) {
+      if (!row || row.role !== 'admin' || row.status !== 'active') {
+        await env.DB.prepare(
+          `INSERT INTO users (email, name, role, status, created_at, created_by) VALUES (?, '', 'admin', 'active', ?, 'ADMIN_EMAILS')
+           ON CONFLICT(email) DO UPDATE SET role = 'admin', status = 'active'`
+        ).bind(e, new Date().toISOString()).run();
+        // 改版前的共用收藏交給系統擁有者（ADMIN_EMAILS 第一位）
+        if (e === String(env.ADMIN_EMAILS).split(',')[0].trim().toLowerCase())
+          await env.DB.prepare("UPDATE OR IGNORE user_saved SET user_email = ? WHERE user_email = '*legacy*'").bind(e).run();
+        row = { email: e, name: row?.name || '', role: 'admin', dept: row?.dept || null, status: 'active' };
+      }
+    } else if (!row && env.ALLOWED_EMAILS && emailAllowed(e, env.ALLOWED_EMAILS)) {
+      await env.DB.prepare("INSERT OR IGNORE INTO users (email, name, role, status, created_at, created_by) VALUES (?, '', 'sales', 'active', ?, 'ALLOWED_EMAILS')")
+        .bind(e, new Date().toISOString())
+        .run();
+      row = { email: e, name: '', role: 'sales', dept: null, status: 'active' };
+    }
+    if (!row) u = { status: 403, error: `${e} 沒有使用權限` };
+    else if (row.status !== 'active') u = { status: 403, error: `${e} 已停用` };
+    else u = { email: e, name: row.name || '', role: row.role, dept: row.dept || null };
+  }
+  userCache.set(e, { at: Date.now(), u });
+  return u;
+}
+
+async function withRole(email, via, env) {
+  const u = await resolveUser(email, env);
+  if (!u.email) return u;
+  return { user: u.email, name: u.name, role: u.role, dept: u.dept, via };
+}
+
 /** 儀表板頁面：只接受 Cloudflare Access（Google 登入），不接受 token */
 export async function authenticatePage(req, env) {
   const dev = devUser(req, env);
@@ -72,15 +130,14 @@ export async function authenticatePage(req, env) {
     user = null;
   }
   if (!user) return { status: 401, error: '登入資訊無效，請重新登入' };
-  if (!emailAllowed(user, env.ALLOWED_EMAILS)) return { status: 403, error: `${user} 沒有使用權限` };
-  return { user, via: 'access' };
+  return withRole(user, 'access', env);
 }
 
 /** 本機開發專用：DEV=1 且連線來自 localhost 才生效，正式網址不可能符合 */
 function devUser(req, env) {
   if (env.DEV !== '1' || !env.DEV_AUTH_EMAIL) return null;
   const host = new URL(req.url).hostname;
-  return host === 'localhost' || host === '127.0.0.1' ? { user: env.DEV_AUTH_EMAIL, via: 'dev' } : null;
+  return host === 'localhost' || host === '127.0.0.1' ? { user: env.DEV_AUTH_EMAIL, name: '本機開發', role: env.DEV_ROLE || 'admin', via: 'dev' } : null;
 }
 
 /** 回傳 { user } 或 { status, error } */
@@ -94,13 +151,12 @@ export async function authenticate(req, env) {
   if (accessOn && jwt) {
     try {
       const user = await verifyAccessJwt(jwt, env);
-      if (user && !emailAllowed(user, env.ALLOWED_EMAILS)) return { status: 403, error: `${user} 沒有使用權限` };
-      if (user) return { user, via: 'access' };
+      if (user) return await withRole(user, 'access', env);
     } catch {
       /* 落到下一種方式 */
     }
   }
   const auth = req.headers.get('authorization') || '';
-  if (tokenOn && auth.startsWith('Bearer ') && (await safeEqual(auth.slice(7), env.ADMIN_TOKEN))) return { user: 'token', via: 'token' };
+  if (tokenOn && auth.startsWith('Bearer ') && (await safeEqual(auth.slice(7), env.ADMIN_TOKEN))) return { user: 'token', name: 'API token', role: 'admin', via: 'token' };
   return { status: 401, error: '未授權' };
 }

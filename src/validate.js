@@ -16,3 +16,25 @@ export function validateClients(c) {
   return null;
 }
 
+
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+export const cleanDay = (s) => (typeof s === 'string' && DAY.test(s) ? s : null);
+/** 只收 https 網址，其餘一律丟掉（避免 javascript: 之類寫進畫面） */
+export const cleanUrl = (s) => {
+  const v = clean(s, 1000);
+  try {
+    return v && new URL(v).protocol === 'https:' ? v : null;
+  } catch {
+    return null;
+  }
+};
+/** 多行文字：保留換行與 tab，去掉其他控制字元 */
+// eslint-disable-next-line no-control-regex
+export const cleanText = (s, max) => (typeof s === 'string' ? s.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '').trim().slice(0, max) : '');
+const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+export const cleanEmail = (s) => {
+  const v = clean(s, 200).toLowerCase();
+  return EMAIL.test(v) ? v : null;
+};
+export const oneOf = (v, list, dflt) => (list.includes(v) ? v : dflt);
+export const strList = (a, max, len) => (Array.isArray(a) ? a.map((x) => clean(x, len)).filter(Boolean).slice(0, max) : []);

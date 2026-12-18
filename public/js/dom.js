@@ -26,6 +26,15 @@ const PATHS = {
   plus: 'M8 3v10M3 8h10',
   trash: 'M3 4h10M6 4V2.5h4V4M4.5 4l.7 9.5h5.6l.7-9.5',
   refresh: 'M13 8a5 5 0 1 1-1.5-3.6M13 2.5V5h-2.5',
+  search: 'M7 12A5 5 0 1 0 7 2a5 5 0 0 0 0 10zM10.6 10.6L14 14',
+  note: 'M3 2h7l3 3v9H3zM10 2v3h3M5.5 8h5M5.5 11h3',
+  radar: 'M8 14A6 6 0 1 0 8 2a6 6 0 0 0 0 12zM8 11a3 3 0 1 0 0-6M8 8l4-4',
+  layers: 'M8 2l6 3-6 3-6-3zM2 8l6 3 6-3M2 11l6 3 6-3',
+  doc: 'M4 2h8v12H4zM6 5h4M6 8h4M6 11h2',
+  grid: 'M2 2h5v5H2zM9 2h5v5H9zM2 9h5v5H2zM9 9h5v5H9z',
+  chart: 'M2 14h12M4 12V8M8 12V4M12 12V6',
+  users: 'M6 7a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5zM1.5 14c0-2.5 2-4 4.5-4s4.5 1.5 4.5 4M11 2.5a2.5 2.5 0 0 1 0 4.5M12.5 10c1.2.6 2 1.8 2 4',
+  edit: 'M10.5 2.5l3 3L6 13H3v-3z',
 };
 /** filled：實心（收藏的「已收藏」圖層） */
 export function icon(name, { filled = false, cls = '' } = {}) {

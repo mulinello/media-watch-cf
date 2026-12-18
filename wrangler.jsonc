@@ -19,8 +19,10 @@
   },
   "vars": {
     "CRON_FINALIZE": "0 4 * * *",
-    // 可登入儀表板的 Google 帳號，逗號分隔，可寫完整 email 或 @網域。要加人改這裡再部署
-    // （每次部署會以這裡為準，後台改的值會被覆蓋）。Access 政策也要同步加入同一批帳號。
+    // 系統擁有者：永遠是管理員，不會被降級或停用。其他人的角色、部門在儀表板「帳號管理」頁維護（存在 D1）。
+    "ADMIN_EMAILS": "stephench.tsai@gmail.com",
+    // 改版前的登入名單：第一次登入時自動建為「業務」，之後以「帳號管理」頁為準。新同仁直接在帳號管理頁加，不必改這裡。
+    // Cloudflare Access 政策要允許這些人通過 Google 登入（見 README「多人使用」）。
     "ALLOWED_EMAILS": "stephench.tsai@gmail.com,nomowho@gmail.com,weitingwang13@gmail.com,gogococonut@gmail.com,estelle.chou@gmail.com,kiwiwamsn@gmail.com",
     // Access 應用程式「media-watch - Cloudflare Workers」的 AUD 標籤（公開值，不是 secret）
     "ACCESS_AUD": "93430f15ff91a4de1f944f4691793287cef6fef2f8ef197b07a31d75910ed7d3",
