@@ -101,6 +101,8 @@ try {
   assert.equal(meta.industries.length, 9);
   assert.ok(meta.industries.find((x) => x.name === '金融').week >= 2);
   assert.equal((await get('/api/radar/items?client=' + encodeURIComponent('玉山銀行'))).ok, true);
+  const multi = await (await get('/api/radar/items?days=7&limit=10&clients=' + encodeURIComponent('全聯,玉山銀行'))).json();
+  assert.deepEqual(multi.items.map((x) => x.title), [fraud.title], '多客戶篩選');
   const radarOne = await (await get('/api/radar/item?id=' + encodeURIComponent(fraud.id))).json();
   assert.equal(radarOne.excerpt, undefined, '單則 API 不回內文節錄');
   const hitsBefore = hits.length;

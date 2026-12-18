@@ -69,7 +69,7 @@ export class RadarDB {
   }
 
   /** 篩選查詢：days、industry、client、importance、type、q（標題、Topic、事實、客戶） */
-  async list({ days = 30, industry, client, importance, type, source, q, limit = 200, offset = 0 } = {}) {
+  async list({ days = 30, industry, client, clientsAny = [], importance, type, source, q, limit = 200, offset = 0 } = {}) {
     const since = new Date(Date.now() + 8 * 3600e3 - days * 86400e3).toISOString().slice(0, 10);
     const where = ['COALESCE(date, substr(first_seen, 1, 10)) >= ?'];
     const args = [since];
@@ -83,6 +83,7 @@ export class RadarDB {
     if (source) add('source_id = ?', source);
     if (client === '__any') add("clients <> '[]'");
     else if (client) add('clients LIKE ?', `%${JSON.stringify(client)}%`);
+    if (clientsAny.length) add(`(${clientsAny.map(() => 'clients LIKE ?').join(' OR ')})`, ...clientsAny.map((c) => `%${JSON.stringify(c)}%`));
     if (q) {
       for (const w of q.split(/\s+/).filter(Boolean).slice(0, 5)) {
         const p = `%${w.replace(/[%_]/g, '')}%`;

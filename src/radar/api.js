@@ -23,6 +23,8 @@ export async function radarApi(req, env, url, { json, readJson }) {
       days,
       industry: pick(sp.get('industry') || '', [...Object.keys(cfg.industries), '']),
       client,
+      // clients=玉山金控,全聯：任一客戶相關即列出（今日頁「我負責客戶的產業新聞」用），最多 50 家
+      clientsAny: (sp.get('clients') || '').split(',').map((c) => c.trim()).filter((c) => cfg.clients.some((x) => x.name === c)).slice(0, 50),
       importance: pick(sp.get('importance') || '', ['高', '一般']),
       type: pick(sp.get('type') || '', ['官方消息', '新聞', '活動', 'Campaign']),
       source: pick(sp.get('source') || '', cfg.sources.map((s) => s.id)),
