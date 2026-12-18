@@ -12,10 +12,10 @@ import { summarize, fallbackSummary } from './ai.js';
 
 const FETCH_MAX_TRIES = 3;
 /** 文章頁只抓來源自己的網域（config 可用 articleHosts 補列），列表裡指到別站的連結一律略過 */
-export const articleHosts = (src) => [new URL(src.url).hostname, ...(src.articleHosts || [])];
+export const articleHosts = (src) => [...new Set([new URL(src.url).hostname, ...(src.articleHosts || [])].map((h) => h.toLowerCase()))];
 const onArticleHost = (src, url) => {
   try {
-    return articleHosts(src).includes(new URL(url).hostname);
+    return articleHosts(src).includes(new URL(url).hostname.toLowerCase());
   } catch {
     return false;
   }
@@ -30,7 +30,8 @@ export async function radarConfig(db) {
 async function runtime(env, sourceId) {
   const db = new DB(env.DB);
   const cfg = await radarConfig(db);
-  const hosts = [...new Set(cfg.sources.map((s) => new URL(s.url).hostname))];
+  // 全域白名單＝所有來源的列表網域與 articleHosts；每次請求另用 hosts 限定在該來源自己的網域
+  const hosts = [...new Set(cfg.sources.flatMap((s) => articleHosts(s)))];
   const warnings = [];
   const rt = {
     env,
@@ -81,7 +82,7 @@ async function discover(env, { sourceId, day }) {
   if (!src) return;
   let items = [];
   try {
-    const r = await politeFetch(rt, src.url, { accept: src.format === 'rss' ? 'application/rss+xml,application/xml;q=0.9,*/*;q=0.5' : undefined });
+    const r = await politeFetch(rt, src.url, { hosts: articleHosts(src), accept: src.format === 'rss' ? 'application/rss+xml,application/xml;q=0.9,*/*;q=0.5' : undefined });
     if (r.robots) rt.warn('robots.txt 不允許，略過');
     else if (r.status !== 200) rt.warn(`列表頁 HTTP ${r.status}`);
     else items = src.format === 'rss' ? parseFeed(r.text).map((i) => ({ ...i, url: canonical(i.url, src.keepParams) })) : parseList(r.text, src.url, src.itemPattern, src.keepParams);
@@ -93,13 +94,16 @@ async function discover(env, { sourceId, day }) {
   items = items.filter((i) => inWindow(i.date, rt.cfg.windowDays) && onArticleHost(src, i.url));
   // RSS 有標題與摘要，先過濾不相關的，省下讀文章頁的請求
   if (src.format === 'rss') items = items.filter((i) => relevant(`${i.title} ${i.summary || ''}`, src, rt.cfg));
+  // 同一列表重複出現的網址只留一則
+  const seen = new Set();
+  items = items.filter((i) => !seen.has(idOf(i.url)) && seen.add(idOf(i.url)));
   const ids = items.map((i) => idOf(i.url));
-  // 已收錄的不再抓；上次暫時失敗（retry）且未滿 3 次的再排一次，並帶上已試次數
+  // 已收錄（含終止狀態）的不再抓；上次暫時失敗（retry）且未滿 3 次的再排一次。次數以資料庫為準，不放進訊息
   const exist = await rt.rdb.fetchState(ids);
-  let fresh = items
-    .map((i, k) => ({ ...i, tries: exist.get(ids[k])?.fetch_tries || 0, known: exist.get(ids[k]) }))
-    .filter((i) => !i.known || (i.known.fetch_status === 'retry' && i.tries < FETCH_MAX_TRIES))
-    .map(({ known: _k, ...i }) => i);
+  let fresh = items.filter((_, k) => {
+    const known = exist.get(ids[k]);
+    return !known || (known.fetch_status === 'retry' && known.fetch_tries < FETCH_MAX_TRIES);
+  });
   if (fresh.length > rt.cfg.perSourceMax) {
     rt.warn(`新網址 ${fresh.length} 篇，只處理最新 ${rt.cfg.perSourceMax} 篇`);
     fresh = fresh.slice(0, rt.cfg.perSourceMax);
@@ -122,26 +126,31 @@ async function fetchChunk(env, { sourceId, day, items }) {
   }
   // 佇列重試時整塊重送：已寫入且不需重抓的跳過，不重抓、不重扣 AI 額度
   const done = await rt.rdb.fetchState(items.map((i) => idOf(i.url)));
+  const seen = new Set();
   let stored = 0;
   let summarized = 0;
   for (const item of items) {
-    const prev = done.get(idOf(item.url));
-    if (prev && prev.fetch_status !== 'retry') {
+    const id = idOf(item.url);
+    if (seen.has(id)) continue;
+    seen.add(id);
+    const prev = done.get(id);
+    // 次數從資料庫讀；終止狀態或 retry 已達上限的直接跳過
+    if (prev && (prev.fetch_status !== 'retry' || prev.fetch_tries >= FETCH_MAX_TRIES)) {
       rt.stats.dup = (rt.stats.dup || 0) + 1;
       continue;
     }
     if (!onArticleHost(src, item.url)) continue;
     let d = { title: '', date: null, text: '', description: '' };
     let fetchStatus = 'ok';
+    let stop = false;
     try {
-      const r = await politeFetch(rt, item.url);
+      const r = await politeFetch(rt, item.url, { hosts: articleHosts(src) });
       if (r.robots) {
         rt.stats.robots = (rt.stats.robots || 0) + 1;
-        continue;
-      }
-      if (r.status === 200) d = parseDetail(r.text, rt.cfg.ai.maxInputChars);
+        fetchStatus = 'robots'; // robots.txt 不允許：只留列表標題，之後不再抓
+      } else if (r.status === 200) d = parseDetail(r.text, rt.cfg.ai.maxInputChars);
       else {
-        // 5xx 與連線錯誤下次再試；4xx 視為永久失敗，只留列表標題
+        // 5xx 下次再試；4xx 視為永久失敗，只留列表標題
         fetchStatus = r.status >= 500 ? 'retry' : 'failed';
         rt.warn(`HTTP ${r.status}：${item.url}`);
       }
@@ -149,27 +158,49 @@ async function fetchChunk(env, { sourceId, day, items }) {
       if (e.blocked) {
         rt.warn(`被擋（${e.status}），今天停止此來源`);
         await rt.db.setState(`radar:blocked:${sourceId}:${day}`, { at: Date.now(), status: e.status });
-        break;
+        fetchStatus = 'blocked'; // 這一則記成終止狀態，不會隔天重新發現；同塊其餘的明天再排
+        stop = true;
+      } else {
+        fetchStatus = /白名單|https|轉址|443|帳密/.test(e.message) ? 'failed' : 'retry';
+        rt.warn(`${item.url}：${e.message}`);
       }
-      fetchStatus = /白名單|https|轉址/.test(e.message) ? 'failed' : 'retry';
-      rt.warn(`${item.url}：${e.message}`);
     }
-    const tries = (item.tries || 0) + (fetchStatus === 'ok' ? 0 : 1);
+    const tries = (prev?.fetch_tries || 0) + (fetchStatus === 'ok' ? 0 : 1);
     if (fetchStatus === 'retry' && tries >= FETCH_MAX_TRIES) fetchStatus = 'failed';
-    const row = await buildItem(rt, src, item, d, fetchStatus);
-    if (!row) continue;
-    row.fetch_tries = tries;
+    // AI 呼叫前先把這一列（含 ai_tries + 1）寫入，萬一中途中斷，重送時不會再呼叫一次
+    const row = await buildItem(rt, src, item, d, fetchStatus, { aiTries: prev?.ai_tries || 0, beforeAi: (r) => rt.rdb.upsert([{ ...r, fetch_tries: tries }]) });
+    // 無關、太舊、日期不合理的留下 skip 標記（畫面不顯示），之後不再重抓
+    const out = row || tombstone(src, item, id);
+    out.fetch_tries = tries;
     // 逐則寫入：中途失敗重送時，已完成的不會重做
-    await rt.rdb.upsert([row]);
-    stored += 1;
-    if (row.ai_status === 'done') summarized += 1;
+    await rt.rdb.upsert([out]);
+    if (row) stored += 1;
+    if (row?.ai_status === 'done') summarized += 1;
+    if (stop) break;
   }
   Object.assign(rt.stats, { items: items.length, stored, summarized });
   await rt.db.logRun(day, `radar:${sourceId}`, 'fetch', rt.stats, rt.warnings);
 }
 
+const tombstone = (src, item, id) => ({
+  id,
+  source_id: src.id,
+  source_name: src.name,
+  source_kind: src.kind,
+  url: item.url,
+  title: (item.title || item.url).slice(0, 200),
+  date: null,
+  type: '官方消息',
+  verdict: '待確認',
+  importance: '一般',
+  clients: [],
+  questions: [],
+  ai_status: 'skipped',
+  fetch_status: 'skip',
+});
+
 /** 規則判定＋摘要，回傳要寫入的一列；與來源無關則回 null */
-export async function buildItem(rt, src, item, d, fetchStatus = 'ok') {
+export async function buildItem(rt, src, item, d, fetchStatus = 'ok', { aiTries = 0, beforeAi } = {}) {
   const cfg = rt.cfg;
   const title = (d.title && d.title.length >= 6 ? d.title : item.title || d.title || '').trim();
   if (!title) return null;
@@ -206,9 +237,13 @@ export async function buildItem(rt, src, item, d, fetchStatus = 'ok') {
   const kindLabel = { official: '官方新聞', gov: '政府新聞稿', news: '媒體報導' }[src.kind] || '公開資料';
   const baseEvidence = `原始來源為${src.name}${kindLabel}${date ? `，發布於 ${date}` : ''}。`;
   let s = null;
-  row.ai_tries = 0;
-  if (cfg.ai.enabled && rt.env.AI && row.excerpt.length >= 40 && (await takeAiQuota(rt, row))) {
-    row.ai_tries = 1;
+  row.ai_tries = aiTries;
+  // 只有讀到文章頁（ok）且還沒試滿次數的才送 AI；列表摘要或抓取失敗的不送
+  const aiOk = cfg.ai.enabled && rt.env.AI && fetchStatus === 'ok' && aiTries < (cfg.ai.maxTries || 2) && row.excerpt.length >= 40;
+  if (aiOk && (await takeAiQuota(rt, row))) {
+    row.ai_tries = aiTries + 1;
+    row.ai_status = 'pending';
+    if (beforeAi) await beforeAi({ ...row, topic: '', facts: '', evidence: '', inference: '', angle: '', questions: [], event_date: null, description: undefined });
     try {
       const r = await summarize(rt.env, row, cfg.ai);
       s = r.result;
@@ -218,7 +253,7 @@ export async function buildItem(rt, src, item, d, fetchStatus = 'ok') {
       rt.warn(`摘要失敗：${e.message}`);
       row.ai_status = 'failed';
     }
-  } else row.ai_status = cfg.ai.enabled && rt.env.AI ? 'skipped' : 'pending';
+  } else row.ai_status = cfg.ai.enabled && rt.env.AI && fetchStatus === 'ok' ? 'skipped' : 'pending';
   s ||= fallbackSummary(row);
   Object.assign(row, {
     topic: s.topic,
@@ -264,6 +299,7 @@ export async function backfillAi(env, { day, round = 0 }) {
     }
     const kindLabel = { official: '官方新聞', gov: '政府新聞稿', news: '媒體報導' }[it.source_kind] || '公開資料';
     const baseEvidence = `原始來源為${it.source_name}${kindLabel}${it.date ? `，發布於 ${it.date}` : ''}。`;
+    await rt.rdb.bumpAiTries(it.id); // 呼叫前先記次數
     try {
       const r = await summarize(env, it, cfg.ai);
       const s = r.result;

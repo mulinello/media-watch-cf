@@ -22,7 +22,7 @@ export class RadarDB {
       const part = ids.slice(i, i + 90);
       if (!part.length) continue;
       const { results } = await this.d1
-        .prepare(`SELECT id, fetch_status, fetch_tries FROM radar_items WHERE id IN (${part.map(() => '?').join(',')})`)
+        .prepare(`SELECT id, fetch_status, fetch_tries, ai_tries FROM radar_items WHERE id IN (${part.map(() => '?').join(',')})`)
         .bind(...part)
         .all();
       for (const r of results) found.set(r.id, r);
@@ -55,7 +55,7 @@ export class RadarDB {
                industry=excluded.industry, type=excluded.type, verdict=excluded.verdict, importance=excluded.importance, topic=excluded.topic,
                clients=excluded.clients, facts=excluded.facts, evidence=excluded.evidence, inference=excluded.inference, angle=excluded.angle,
                questions=excluded.questions, excerpt=excluded.excerpt, ai_status=excluded.ai_status, ai_model=excluded.ai_model, updated_at=excluded.updated_at,
-               fetch_status=excluded.fetch_status, fetch_tries=excluded.fetch_tries, ai_tries=radar_items.ai_tries + excluded.ai_tries`
+               fetch_status=excluded.fetch_status, fetch_tries=excluded.fetch_tries, ai_tries=MAX(radar_items.ai_tries, excluded.ai_tries)`
           )
           .bind(
             a.id,
@@ -93,7 +93,7 @@ export class RadarDB {
   /** 篩選查詢：days、industry、client、importance、type、q（標題、Topic、事實、客戶） */
   async list({ days = 30, industry, client, clientsAny = [], importance, type, source, q, limit = 200, offset = 0 } = {}) {
     const since = new Date(Date.now() + 8 * 3600e3 - days * 86400e3).toISOString().slice(0, 10);
-    const where = ['COALESCE(date, substr(first_seen, 1, 10)) >= ?'];
+    const where = ["fetch_status <> 'skip'", 'COALESCE(date, substr(first_seen, 1, 10)) >= ?'];
     const args = [since];
     const add = (cond, ...vals) => {
       where.push(cond);
@@ -123,7 +123,7 @@ export class RadarDB {
   }
 
   async get(id) {
-    const r = await this.d1.prepare('SELECT * FROM radar_items WHERE id = ?').bind(id).first();
+    const r = await this.d1.prepare("SELECT * FROM radar_items WHERE id = ? AND fetch_status <> 'skip'").bind(id).first();
     if (!r) return null;
     delete r.excerpt;
     return row(r);
@@ -135,7 +135,7 @@ export class RadarDB {
     const { results } = await this.d1
       .prepare(
         `SELECT industry, COUNT(*) AS n, SUM(importance = '高') AS high, MAX(date) AS latest
-         FROM radar_items WHERE COALESCE(date, substr(first_seen, 1, 10)) >= ? GROUP BY industry`
+         FROM radar_items WHERE fetch_status <> 'skip' AND COALESCE(date, substr(first_seen, 1, 10)) >= ? GROUP BY industry`
       )
       .bind(since)
       .all();
@@ -147,7 +147,7 @@ export class RadarDB {
     const since = new Date(Date.now() + 8 * 3600e3 - days * 86400e3).toISOString().slice(0, 10);
     const week = new Date(Date.now() + 8 * 3600e3 - weekDays * 86400e3).toISOString().slice(0, 10);
     const { results } = await this.d1
-      .prepare("SELECT COALESCE(date, substr(first_seen, 1, 10)) AS d, importance, clients, type FROM radar_items WHERE COALESCE(date, substr(first_seen, 1, 10)) >= ? LIMIT 5000")
+      .prepare("SELECT COALESCE(date, substr(first_seen, 1, 10)) AS d, importance, clients, type FROM radar_items WHERE fetch_status <> 'skip' AND COALESCE(date, substr(first_seen, 1, 10)) >= ? LIMIT 5000")
       .bind(since)
       .all();
     const daily = {};
@@ -176,7 +176,7 @@ export class RadarDB {
 
   async sourceStats() {
     const { results } = await this.d1
-      .prepare('SELECT source_id, COUNT(*) AS n, MAX(date) AS latest, MAX(first_seen) AS last_seen FROM radar_items GROUP BY source_id')
+      .prepare("SELECT source_id, COUNT(*) AS n, MAX(date) AS latest, MAX(first_seen) AS last_seen FROM radar_items WHERE fetch_status <> 'skip' GROUP BY source_id")
       .all();
     return results;
   }
@@ -194,16 +194,20 @@ export class RadarDB {
     return results.map(row);
   }
 
-  /** 寫回補摘要結果；完成時清掉原文節錄 */
+  async bumpAiTries(id) {
+    await this.d1.prepare('UPDATE radar_items SET ai_tries = ai_tries + 1, updated_at = ? WHERE id = ?').bind(now(), id).run();
+  }
+
+  /** 寫回補摘要結果；完成時清掉原文節錄。次數已在呼叫前由 bumpAiTries 記過 */
   async setAi(id, f) {
     if (f.ai_status !== 'done') {
-      await this.d1.prepare("UPDATE radar_items SET ai_status = 'failed', ai_tries = ai_tries + 1, updated_at = ? WHERE id = ?").bind(now(), id).run();
+      await this.d1.prepare("UPDATE radar_items SET ai_status = 'failed', updated_at = ? WHERE id = ?").bind(now(), id).run();
       return;
     }
     await this.d1
       .prepare(
         `UPDATE radar_items SET ai_status = 'done', ai_model = ?, topic = ?, facts = ?, evidence = ?, inference = ?, angle = ?, questions = ?,
-           event_date = ?, excerpt = '', ai_tries = ai_tries + 1, updated_at = ? WHERE id = ?`
+           event_date = ?, excerpt = '', updated_at = ? WHERE id = ?`
       )
       .bind(f.ai_model, f.topic || '', f.facts || '', f.evidence || '', f.inference || '', f.angle || '', JSON.stringify(f.questions || []), f.event_date || null, now(), id)
       .run();

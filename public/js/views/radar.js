@@ -76,6 +76,8 @@ export default async function radar(ctx = {}) {
   const count = el('span', { class: 'label', role: 'status' });
   const holder = el('div');
   let seq = 0; // 快速切換篩選時，只採用最後一次請求的結果
+  let loading = false;
+  let dataQs = ''; // 目前畫面資料對應的查詢；「再顯示」只在同一查詢下接續
   let timer = null;
 
   fClient.addEventListener('input', () => ((f.client = fClient.value), load()));
@@ -169,7 +171,7 @@ export default async function radar(ctx = {}) {
       }
       return tr;
     });
-    const moreBtn = data.total > data.items.length ? el('button', { type: 'button', class: 'btn more', onclick: () => load(true) }, `再顯示 ${Math.min(PAGE, data.total - data.items.length)} 則`) : null;
+    const moreBtn = data.total > data.items.length ? el('button', { type: 'button', class: 'btn more', disabled: loading ? '' : null, onclick: () => load(true) }, `再顯示 ${Math.min(PAGE, data.total - data.items.length)} 則`) : null;
     holder.replaceChildren(...[table(['日期', '情報', '產業', ''], rows), moreBtn].filter(Boolean));
     // 列表依序淡入，前 12 列錯開出場
     rows.slice(0, 12).forEach((tr, i) => motion(tr, [{ opacity: 0, transform: 'translateY(4px)' }, { opacity: 1, transform: 'none' }], { delay: i * 30 }));
@@ -180,16 +182,22 @@ export default async function radar(ctx = {}) {
     const qs = new URLSearchParams(Object.entries({ ...f, days: String(f.days) }).filter(([, v]) => v));
     // 篩選條件寫回網址，不觸發重新整理
     if (/^#market\/industry/.test(location.hash)) history.replaceState(null, '', `#market/industry${qs.toString() ? `/${qs}` : ''}`);
+    if (append && (loading || qs.toString() !== dataQs)) append = false; // 篩選已變，改從頭載入
     const my = ++seq;
     const offset = append ? data.items.length : 0;
+    loading = true;
+    holder.querySelectorAll('button.more').forEach((b) => (b.disabled = true));
     count.textContent = '載入中';
     try {
       const r = await api(`/api/radar/items?${qs}&limit=${PAGE}&offset=${offset}`);
       if (my !== seq) return;
+      loading = false;
       data = append ? { ...r, items: [...data.items, ...r.items] } : r;
+      dataQs = qs.toString();
       draw();
     } catch (e) {
       if (my !== seq) return;
+      loading = false;
       console.error('產業雷達載入失敗', e);
       holder.replaceChildren(el('div', { class: 'notice error', role: 'alert' }, `載入失敗：${e.message}`));
     }

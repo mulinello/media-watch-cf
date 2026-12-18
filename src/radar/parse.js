@@ -3,7 +3,11 @@ import { decode, strip, meta, jsonLd } from '../core/parse.js';
 
 const DATE_RE = /(?:20\d{2}|1\d{2})\s*[-/.年]\s*\d{1,2}\s*[-/.月]\s*\d{1,2}/;
 
-/** 各種日期寫法轉 YYYY-MM-DD；民國年（115-12-17、115年12月17日）一併處理 */
+/** 看得出是日期、但不存在或在遠未來：回這個值。它不是 null，收錄期檢查會把它擋掉，不會當成「沒有日期」放行 */
+export const BAD_DATE = 'invalid';
+const MON = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12 };
+
+/** 各種日期寫法轉 YYYY-MM-DD；民國年（115-12-17、115年12月17日）一併處理。認不出回 null，認得出但不合理回 BAD_DATE */
 export function normDate(s) {
   if (!s) return null;
   const t = String(s).trim();
@@ -11,22 +15,26 @@ export function normDate(s) {
   if (m) {
     let y = Number(m[1]);
     if (y < 1911) y += 1911;
-    const mo = Number(m[2]);
-    const d = Number(m[3]);
-    if (y < 2000 || y > 2100 || mo < 1 || mo > 12 || d < 1 || d > 31) return null;
-    return realDay(`${y}-${String(mo).padStart(2, '0')}-${String(d).padStart(2, '0')}`);
+    return realDay(y, Number(m[2]), Number(m[3]));
   }
-  const p = Date.parse(t); // RFC 822（RSS pubDate）
-  if (!Number.isNaN(p)) return realDay(new Date(p + 8 * 3600e3).toISOString().slice(0, 10));
+  // RFC 822（RSS pubDate）：先用字面的日、月、年驗真實曆日，Date.parse 會把 2 月 31 日默默改成 3 月
+  m = t.match(/(\d{1,2})\s+([A-Za-z]{3})[a-z]*\.?\s+(\d{4})/);
+  if (m && MON[m[2].toLowerCase()] && realDay(Number(m[3]), MON[m[2].toLowerCase()], Number(m[1])) === BAD_DATE) return BAD_DATE;
+  const p = Date.parse(t);
+  if (!Number.isNaN(p)) {
+    const local = new Date(p + 8 * 3600e3);
+    return realDay(local.getUTCFullYear(), local.getUTCMonth() + 1, local.getUTCDate());
+  }
   return null;
 }
 
-/** 擋掉不存在的日期（2 月 30 日）與兩天後以上的發布日期 */
-function realDay(s, now = Date.now()) {
-  const t = Date.parse(`${s}T00:00:00Z`);
-  if (Number.isNaN(t) || new Date(t).toISOString().slice(0, 10) !== s) return null;
-  if (t > now + 8 * 3600e3 + 2 * 86400e3) return null;
-  return s;
+/** 擋掉不存在的日期（2 月 30 日）、2000 年前與兩天後以上的發布日期 */
+function realDay(y, mo, d, now = Date.now()) {
+  if (y < 2000 || y > 2100 || mo < 1 || mo > 12 || d < 1 || d > 31) return BAD_DATE;
+  const dt = new Date(Date.UTC(y, mo - 1, d));
+  if (dt.getUTCMonth() !== mo - 1 || dt.getUTCDate() !== d) return BAD_DATE;
+  if (dt.getTime() > now + 8 * 3600e3 + 2 * 86400e3) return BAD_DATE;
+  return dt.toISOString().slice(0, 10);
 }
 
 const tagText = (block, name) => {

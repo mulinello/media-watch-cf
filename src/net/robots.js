@@ -45,23 +45,26 @@ export async function robotsAllows(rt, u) {
   if (!rec || Date.now() - rec.at > DAY) {
     rec = { at: Date.now(), rules: [], deny: false };
     try {
-      // 轉址照 RFC 9309 最多跟 5 跳，但每跳都要是 https 且在白名單內；轉到白名單外就當作沒有規則可讀
+      // 轉址照 RFC 9309 最多跟 5 跳，但每跳都要是 https 且在白名單內；轉到白名單外或超過跳數，當作不允許
       let cur = `https://${u.hostname}/robots.txt`;
+      let settled = false;
       for (let hop = 0; hop <= 5; hop++) {
         const res = await fetch(rt.rewrite ? rt.rewrite(cur) : cur, { headers: { 'user-agent': rt.settings.userAgent }, redirect: 'manual' });
         rt.stats.requests = (rt.stats.requests || 0) + 1;
         if (res.status >= 300 && res.status < 400) {
           res.body?.cancel();
           const next = new URL(res.headers.get('location') || '', cur);
-          if (next.protocol !== 'https:' || !rt.settings.allowedHosts.includes(next.hostname)) break;
+          if (next.protocol !== 'https:' || (next.port && next.port !== '443') || next.username || !rt.settings.allowedHosts.includes(next.hostname.toLowerCase())) break;
           cur = next.toString();
           continue;
         }
+        settled = true;
         if (res.ok) rec.rules = parseRobots(await res.text());
         else if (res.status >= 500) rec.deny = true;
         else res.body?.cancel();
         break;
       }
+      if (!settled) rec.deny = true;
     } catch {
       rec.deny = true; // 連不上就當作今天不抓，明天再試
     }
