@@ -229,10 +229,12 @@ export default async function search(ctx = {}) {
     const pages = Math.min(allPages, r.maxPage || 50);
     // 有結果概覽時篇數已在圖上，這裡只留頁數
     status.textContent = r.facets && r.total ? (pages > 1 ? `第 ${r.page}／${pages} 頁` : '') : `共 ${r.total} 篇${pages > 1 ? `，第 ${r.page}／${pages} 頁` : ''}`;
+    // 關鍵字或排除詞超過上限時，多的沒有套用：要講明，尤其排除詞沒套用會多出不想要的結果
+    if (r.dropped) status.textContent = `${status.textContent ? status.textContent + '。' : ''}部分條件未套用：關鍵字最多 12 個、排除詞最多 8 個，多出的 ${r.dropped} 個已略過`;
     csv.href = `/api/search.csv?${toParams({ ...s, page: 1 }, true)}`;
     csv.hidden = !r.total;
-    csvLabel.textContent = r.csvMax && r.total > r.csvMax ? `匯出 CSV（前 ${r.csvMax} 筆）` : '匯出 CSV';
-    csv.title = r.csvMax && r.total > r.csvMax ? `共 ${r.total} 篇，CSV 只含最新 ${r.csvMax} 篇；要完整資料請縮小期間分次匯出` : '';
+    csvLabel.textContent = r.csvMax && r.total > r.csvMax ? `匯出 CSV（目前排序前 ${r.csvMax} 筆）` : '匯出 CSV';
+    csv.title = r.csvMax && r.total > r.csvMax ? `共 ${r.total} 篇，CSV 只含目前排序的前 ${r.csvMax} 篇；要完整資料請縮小期間分次匯出` : '';
     pageNote.hidden = allPages <= pages;
     pageNote.textContent = `只列前 ${pages} 頁，請加條件縮小範圍`;
     const notice = r.indexing ? el('p', { class: 'notice' }, `全文索引建立中（${r.indexing.done}／${r.indexing.total} 篇），完成前關鍵字只找得到新收錄的文章。`) : null;

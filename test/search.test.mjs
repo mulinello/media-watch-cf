@@ -232,3 +232,24 @@ test('D1：一次刪 900 篇以內，查詢次數壓在 50 次內', async () => 
   await db.prune(45, 1095);
   assert.ok(n < 50, `${n} 句`);
 });
+
+test('第二輪：清單去重、跳脫後 LIKE 不超過 50 bytes、超量條件回報', () => {
+  const f = parseFilters(new URLSearchParams('source=bw,bw,bw&verdict=' + Array(20).fill('sponsored').join(',') + '&industry=' + Array.from({ length: 30 }, (_, i) => 'x' + (i % 3)).join(',')), ['bw', 'cw']);
+  assert.deepEqual(f.sources, ['bw']);
+  assert.deepEqual(f.verdicts, ['sponsored']);
+  assert.equal(f.industries.length, 3);
+  const w = buildWhere({ ...parseFilters(new URLSearchParams(), ['bw']), advertiser: '%'.repeat(40) }, parseQuery(''));
+  assert.ok(w.args.every((x) => typeof x !== 'string' || new TextEncoder().encode(x).length <= 50));
+  const q = parseQuery(Array.from({ length: 15 }, (_, i) => String.fromCharCode(0x4e00 + i)).join(' ') + ' ' + Array.from({ length: 10 }, (_, i) => '-' + String.fromCharCode(0x4f00 + i)).join(' '));
+  assert.equal(q.dropped, 5);
+});
+
+test('D1：改判定不帶說明時沿用資料庫當下的說明', async () => {
+  const { db } = await seed();
+  const id = 'www.cw.com.tw/a2';
+  await db.setOverride(id, { verdict: 'exec', note: '主管寫的說明' }, 'vp@x.com');
+  await db.setOverride(id, { verdict: 'sponsored', keepNote: true }, 'sales@x.com');
+  const o = await db.getOverride(id);
+  assert.equal(o.note, '主管寫的說明');
+  assert.equal(o.verdict, 'sponsored');
+});

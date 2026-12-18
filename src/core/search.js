@@ -63,6 +63,7 @@ export function parseQuery(input) {
   const terms = [];
   let joinNext = false;
   let alts = 0;
+  let dropped = 0;
   for (const p of parts) {
     if (p.or) {
       joinNext = groups.length > 0;
@@ -75,10 +76,14 @@ export function parseQuery(input) {
     if (p.neg) {
       // 排除項目上限 8 個（D1 每次查詢最多 100 個參數）
       if (excludes.length + notLikes.length < MAX_EXCLUDES) single ? notLikes.push(tk[0]) : excludes.push(`"${tk.join(' ')}"`);
+      else dropped++;
       joinNext = false;
       continue;
     }
-    if (alts >= MAX_TERMS) continue;
+    if (alts >= MAX_TERMS) {
+      dropped++;
+      continue;
+    }
     alts++;
     const alt = single ? { like: tk[0] } : { fts: `"${tk.join(' ')}"` };
     terms.push(single ? tk[0] : p.text.trim());
@@ -99,7 +104,7 @@ export function parseQuery(input) {
     else notMatch = excludes.join(' OR ');
   }
   const likes = mixed.flatMap((m) => m.likes);
-  return { match, notMatch, mixed, likes, notLikes, terms, excludes: excludes.length };
+  return { match, notMatch, mixed, likes, notLikes, terms, excludes: excludes.length, dropped };
 }
 
 // ---------- rowid 與內容雜湊 ----------
@@ -137,7 +142,8 @@ const VERDICTS = ['sponsored', 'exec', 'suspect', 'editorial'];
  * @param sp URLSearchParams
  */
 export function parseFilters(sp, sourceIds) {
-  const list = (k, allow) => (sp.get(k) || '').split(',').map((x) => x.trim()).filter((x) => x && (!allow || allow.includes(x))).slice(0, 20);
+  // 去重；有合法值清單的最多就是清單長度，產業最多 10 個
+  const list = (k, allow, max = 10) => [...new Set((sp.get(k) || '').split(',').map((x) => x.trim()).filter((x) => x && (!allow || allow.includes(x))))].slice(0, allow ? allow.length : max);
   const day = (k) => (DAY_RE.test(sp.get(k) || '') ? sp.get(k) : null);
   let from = day('from');
   let to = day('to');
@@ -147,7 +153,7 @@ export function parseFilters(sp, sourceIds) {
     q: (sp.get('q') || '').slice(0, 200),
     sources: list('source', sourceIds),
     verdicts: list('verdict', VERDICTS),
-    industries: list('industry').map((x) => x.slice(0, 20)),
+    industries: [...new Set(list('industry', null, 10).map((x) => x.slice(0, 20)))],
     client: cutBytes(sp.get('client') || ''),
     advertiser: cutBytes(sp.get('advertiser') || ''),
     author: (sp.get('author') || '').slice(0, 60),
@@ -164,7 +170,20 @@ export function parseFilters(sp, sourceIds) {
  * 篩選條件 → SQL WHERE 片段與參數（全部參數綁定）。
  * 日期以文章日期為準，沒有日期的用第一次看到的日期。
  */
-const likeOf = (v) => `%${String(v).replace(/[\\%_]/g, (c) => '\\' + c)}%`;
+// D1 的 LIKE 樣式最長 50 bytes：以跳脫後、加上前後 % 的最終樣式計算，超過就截斷
+function likeOf(v) {
+  let out = '';
+  let bytes = 2;
+  for (const ch of String(v)) {
+    const piece = /[\\%_]/.test(ch) ? '\\' + ch : ch;
+    const n = enc.encode(piece).length;
+    if (bytes + n > 50) break;
+    out += piece;
+    bytes += n;
+  }
+  return `%${out}%`;
+}
+export const MAX_PARAMS = 95;
 
 export function buildWhere(f, q) {
   const where = [];
@@ -216,6 +235,8 @@ export function buildWhere(f, q) {
   if (f.to) where.push(`${day} <= ?`), args.push(f.to);
   if (f.idEq) where.push('a.id = ?'), args.push(f.idEq);
   if (f.corrected) where.push('a.id IN (SELECT article_id FROM overrides)');
+  // 保險：D1 每句最多 100 個參數（另留給 LIMIT、OFFSET）
+  if (args.length > MAX_PARAMS) throw Object.assign(new Error('搜尋條件太多，請減少關鍵字或篩選項目'), { status: 400 });
   return { sql: where.length ? where.join(' AND ') : '1=1', args };
 }
 

@@ -73,6 +73,7 @@ async function api(req, env, url, a = {}) {
   if (p === '/api/saved' && m === 'GET') return json(await db.saved());
   if (p === '/api/save' && m === 'POST') {
     const b = await readJson(req);
+    if (!b || typeof b !== 'object' || Array.isArray(b)) return json({ error: '格式不正確' }, 400);
     const id = clean(b.id, 300);
     if (!id) return json({ error: '缺少 id' }, 400);
     await db.save(id, b.action === 'remove');
@@ -208,7 +209,7 @@ async function searchApi(req, env, url, a) {
     // 分面要掃較多列：有關鍵字、指定企業或作者時才算
     const facets = !!(q.match || q.likes.length || f.advertiser || f.client || f.author || f.corrected);
     const [r, indexing] = await Promise.all([db.search(f, q, { facets }), searchIndexStatus(env, db)]);
-    return json({ ...r, items: r.items.map((x) => redact(x, a)), page: f.page, size: f.size, maxPage: MAX_PAGE, csvMax: CSV_MAX, terms: q.terms, names, indexing });
+    return json({ ...r, items: r.items.map((x) => redact(x, a)), page: f.page, size: f.size, maxPage: MAX_PAGE, csvMax: CSV_MAX, dropped: q.dropped, terms: q.terms, names, indexing });
   }
   if (p === '/api/search.csv' && m === 'GET') {
     // 一句查完（不算總數、不分頁），整次請求只用一次 D1 查詢；上限 2000 筆，畫面上會先提示
@@ -237,6 +238,7 @@ async function searchApi(req, env, url, a) {
   if (p === '/api/override' && m === 'POST') {
     if (!mayCorrect(a)) return json({ error: '這個帳號不能更正判定' }, 403);
     const b = await readJson(req);
+    if (!b || typeof b !== 'object' || Array.isArray(b)) return json({ error: '格式不正確' }, 400);
     const id = clean(b.id, 300);
     const art = id && (await db.articleById(id));
     if (!art) return json({ error: '找不到文章' }, 404);
@@ -246,9 +248,8 @@ async function searchApi(req, env, url, a) {
       if (verdict === undefined) return json({ error: '判定值不正確' }, 400);
       const advertiser = splitAdvertisers(clean(b.advertiser, 200)).join('、') || null;
       if (!verdict && !advertiser) return json({ error: '請選擇正確判定或填入廣告主' }, 400);
-      // 沒帶 note 表示沿用原本的說明
-      const note = b.note === undefined ? (await db.getOverride(id))?.note || null : clean(b.note, 200) || null;
-      await db.setOverride(id, { verdict, advertiser, note }, a.user);
+      // 沒帶 note 表示沿用資料庫當下的說明
+      await db.setOverride(id, { verdict, advertiser, note: clean(b.note, 200) || null, keepNote: b.note === undefined }, a.user);
     }
     // 立即重判這一篇（帳本、全文索引一起更新）；之後的掃描與全庫重判也會沿用
     await reclassifyIds(env, [id]);

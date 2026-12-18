@@ -400,13 +400,15 @@ export class DB {
   async getOverride(id) {
     return this.d1.prepare('SELECT * FROM overrides WHERE article_id = ?').bind(id).first();
   }
-  async setOverride(id, { verdict = null, advertiser = null, note = null }, by) {
+  /** keepNote：沿用資料庫當下的說明（同一句 UPSERT，兩人同時改也不會寫回舊說明） */
+  async setOverride(id, { verdict = null, advertiser = null, note = null, keepNote = false }, by) {
     await this.d1
       .prepare(
         `INSERT INTO overrides (article_id, verdict, advertiser, note, by_user, at) VALUES (?,?,?,?,?,?)
-         ON CONFLICT(article_id) DO UPDATE SET verdict = excluded.verdict, advertiser = excluded.advertiser, note = excluded.note, by_user = excluded.by_user, at = excluded.at`
+         ON CONFLICT(article_id) DO UPDATE SET verdict = excluded.verdict, advertiser = excluded.advertiser,
+           note = CASE WHEN ? THEN overrides.note ELSE excluded.note END, by_user = excluded.by_user, at = excluded.at`
       )
-      .bind(id, verdict, advertiser, note, by, now())
+      .bind(id, verdict, advertiser, keepNote ? null : note, by, now(), keepNote ? 1 : 0)
       .run();
   }
   async clearOverride(id) {
