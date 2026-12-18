@@ -5,6 +5,7 @@ import AUTHORS from '../config/authors.json' with { type: 'json' };
 import { indexText, buildWhere, orderBy, ftsRowid, textHash } from './core/search.js';
 
 const now = () => new Date().toISOString();
+const twDay = (iso) => new Date(Date.parse(iso) + 8 * 3600e3).toISOString().slice(0, 10);
 const J = (s, d) => {
   try {
     return s == null ? d : JSON.parse(s);
@@ -99,12 +100,14 @@ export class DB {
     if (!Array.isArray(a.advertisers)) return [];
     const id = a.id;
     const month = String(a.date || a.firstSeen || now()).slice(0, 7);
+    // 沒有發布日期的文章用第一次看到的台北日期（每日掃描，誤差一天內），不要退回月初；
+    // 否則檔期推估會把月中收錄的文章當成月初，進行中的檔期被判成已結束
     return [
       this.d1.prepare('DELETE FROM ledger WHERE article_id = ?').bind(id),
       ...a.advertisers.map((x) =>
         this.d1
           .prepare('INSERT OR REPLACE INTO ledger (article_id, advertiser, is_client, industry, source, verdict, month, date, title, url) VALUES (?,?,?,?,?,?,?,?,?,?)')
-          .bind(id, x.advertiser, x.isClient ? 1 : 0, x.industry, a.source, a.verdict, month, a.date || null, (a.title || '').slice(0, 200), a.url)
+          .bind(id, x.advertiser, x.isClient ? 1 : 0, x.industry, a.source, a.verdict, month, a.date || twDay(a.firstSeen || now()), (a.title || '').slice(0, 200), a.url)
       ),
     ];
   }
