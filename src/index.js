@@ -15,6 +15,7 @@ const SEC = {
   'cache-control': 'no-store',
   'referrer-policy': 'no-referrer',
   'x-frame-options': 'DENY',
+  'strict-transport-security': 'max-age=31536000; includeSubDomains',
 };
 const json = (data, status = 200) => new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json; charset=utf-8', ...SEC } });
 const text = (t, status = 200) => new Response(t, { status, headers: { 'content-type': 'text/plain; charset=utf-8', ...SEC } });
@@ -27,11 +28,14 @@ const PAGE_HEADERS = {
   'x-robots-tag': 'noindex, nofollow',
   'permissions-policy': 'camera=(), microphone=(), geolocation=()',
 };
+// 拒絕頁的樣式放在 <style>，CSP 以雜湊放行，不開 'unsafe-inline'；改樣式要一起改雜湊（test 會檢查）
+const DENIED_CSS = 'body{font-family:system-ui,sans-serif;padding:48px;color:#151715;background:#F7F7F4}h1{font-size:20px}.sub{color:#6B716B;font-size:14px}';
+const DENIED_CSS_HASH = 'sha256-3e6rgGyjTqrlExeCyvBJosGkOq74LWoZXmWDxt/0Q64=';
 function deniedPage(a) {
   const msg = { 401: '請先以 Google 帳號登入。', 403: '這個帳號沒有使用權限，請聯絡管理者加入名單。', 503: '系統尚未設定 Google 登入。' }[a.status] || a.error;
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
-  const html = `<!doctype html><html lang="zh-Hant-TW"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>競媒廣編雷達</title><body style="font-family:system-ui,sans-serif;padding:48px;color:#151715;background:#F7F7F4"><h1 style="font-size:20px">競媒廣編雷達</h1><p>${esc(msg)}</p><p style="color:#6B716B;font-size:14px">${esc(a.error)}</p><p><a href="/cdn-cgi/access/logout">換一個帳號登入</a></p></body></html>`;
-  return new Response(html, { status: a.status, headers: { 'content-type': 'text/html; charset=utf-8', ...SEC, 'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'" } });
+  const html = `<!doctype html><html lang="zh-Hant-TW"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>競媒廣編雷達</title><style>${DENIED_CSS}</style><body><h1>競媒廣編雷達</h1><p>${esc(msg)}</p><p class="sub">${esc(a.error)}</p><p><a href="/cdn-cgi/access/logout">換一個帳號登入</a></p></body></html>`;
+  return new Response(html, { status: a.status, headers: { 'content-type': 'text/html; charset=utf-8', ...SEC, 'content-security-policy': `default-src 'none'; style-src '${DENIED_CSS_HASH}'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'` } });
 }
 
 const SOURCE_IDS = Object.keys(SETTINGS.sources);
