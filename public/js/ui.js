@@ -102,8 +102,10 @@ export function openProposal(p = {}, onSaved) {
       p.owner && p.owner !== me.user ? el('p', { class: 'label' }, `建立者：${p.owner}`) : null,
     ].filter(Boolean),
     async () => {
+      // 修改既有提案要帶上次讀到的 updated_at；別人先改過時伺服器回 409，不覆蓋他的修改
       const r = await api('/api/proposals', {
         id: p.id,
+        updated_at: p.id ? p.updated_at : undefined,
         title: f.title.value,
         client: f.client.value,
         industry: f.industry.value,
@@ -112,6 +114,10 @@ export function openProposal(p = {}, onSaved) {
         status: f.status.value,
         due: f.due.value || null,
         sources,
+      }).catch((e) => {
+        if (e.status !== 409) throw e;
+        onSaved?.(); // 背景重讀清單，重新開啟就是最新內容
+        throw new Error('別人剛更新了這筆提案，這次沒有存。你的修改還在畫面上，請先複製需要的內容，關閉後重新開啟再改。');
       });
       toast(p.id ? '提案已更新' : '已加入提案機會');
       onSaved?.(r.proposal);
