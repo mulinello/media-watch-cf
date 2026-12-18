@@ -31,7 +31,7 @@ HTTP /api/* ─► auth.js（Cloudflare Access 或 ADMIN_TOKEN）─► index.js
 | `src/report.js` | 收尾、日報、`healthIssues()` 健康檢查（清單 0 篇、批次未完成、失敗率、連續無收錄） |
 | `src/radar/` | 產業雷達：`parse.js`（RSS、列表頁、文章頁）、`match.js`（客戶、產業、重要性，規則決定）、`ai.js`（Workers AI 摘要與保底）、`pipeline.js`、`api.js`（/api/radar/*）。來源、產業關鍵字、重點客戶、AI 上限在 `config/radar.json`，D1 `state.radar:settings` 可覆寫 |
 | `src/auth.js`、`src/validate.js` | 存取控制與輸入驗證 |
-| `public/` | 儀表板（純 JS 模組，無框架）。色彩字級只寫在 `tokens.css`；各分頁在 `public/js/views/`。設計檔在 Figma，節點對照與改稿規則見 `docs/設計檔對照.md` |
+| `public/` | 儀表板（純 JS 模組，無框架）。導覽六區與子頁在 `public/js/main.js` 的 `SECTIONS`，頁面模組動態載入，模組或端點未上線時顯示建置中。色彩字級只寫在 `tokens.css`；各分頁在 `public/js/views/`。設計檔在 Figma，節點對照與改稿規則見 `docs/設計檔對照.md` |
 
 ## 必守規則
 

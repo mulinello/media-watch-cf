@@ -136,7 +136,7 @@ export default async function advertisers({ go }) {
           const tr = el(
             'tr',
             {},
-            td('廣告主', [el('strong', {}, a.name), a.industry ? el('span', { class: 'why' }, a.industry) : null], 'title'),
+            td('廣告主', [el('a', { href: `#clients/${encodeURIComponent(a.name)}`, title: '開啟客戶頁' }, el('strong', {}, a.name)), a.industry ? el('span', { class: 'why' }, a.industry) : null], 'title'),
             td('訊號', a.flags.map(flagTag), 'flags'),
             td('最近檔期', latest(a), 'camp'),
             td('篇數', el('span', { class: 'num' }, String(a.total)), 'nowrap'),
@@ -160,7 +160,7 @@ export default async function advertisers({ go }) {
     {},
     el('h2', {}, `廣告主 ${list.length} 家`),
     el('p', { class: 'lead' }, `進行中檔期 ${runningN} 家、新進 ${n('new')} 家、換媒體 ${n('switch')} 家、停投 ${n('stopped')} 家、名單外 ${n('candidate')} 家。`),
-    el('p', { class: 'label' }, '由確定廣編與高層專訪自動歸戶，資料永久保存。名單外企業按「加入客戶」後會自動重判全部文章。', ' ', el('a', { href: '#clients', onclick: (e) => (e.preventDefault(), go('clients')) }, '管理客戶名單')),
+    el('p', { class: 'label' }, '由確定廣編與高層專訪自動歸戶，資料永久保存。名單外企業按「加入客戶」後會自動重判全部文章。', ' ', el('a', { href: '#admin/list', onclick: (e) => (e.preventDefault(), go('admin/list')) }, '管理客戶名單')),
     el('div', { class: 'filters' }, fFlag, fQ, count),
     holder
   );
