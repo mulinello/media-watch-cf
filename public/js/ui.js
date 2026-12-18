@@ -126,3 +126,25 @@ export function clientDatalist(names) {
 }
 
 export const timeTw = (iso) => (iso ? new Date(iso).toLocaleString('zh-TW', { timeZone: 'Asia/Taipei', hour12: false, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }) : '—');
+
+// 提案漏斗：構想 → 研究中 → 已提案 → 成交，未成交與暫緩另列；數字一眼看出卡在哪一段
+const STAGES = [['idea', 'bulb'], ['researching', 'search'], ['pitched', 'megaphone'], ['won', 'check']];
+export function pipeline(list) {
+  const n = (k) => list.filter((p) => p.status === k).length;
+  const top = Math.max(1, ...STAGES.map(([k]) => n(k)));
+  const closed = n('lost') + n('dropped');
+  return el(
+    'ol',
+    { class: 'pipeline', 'aria-label': '提案進度分布' },
+    ...STAGES.map(([k, ic]) =>
+      el(
+        'li',
+        { class: k === 'won' ? 'won' : null },
+        el('span', { class: 'p-h' }, icon(ic), STATUS[k]),
+        el('span', { class: 'p-n num' }, String(n(k))),
+        el('span', { class: 'p-bar' }, el('i', { style: `width:${(n(k) / top) * 100}%` }))
+      )
+    ),
+    el('li', { class: 'closed' }, el('span', { class: 'p-h' }, icon('close'), '未成交與暫緩'), el('span', { class: 'p-n num' }, String(closed)), el('span', { class: 'p-bar' }))
+  );
+}

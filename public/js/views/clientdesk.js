@@ -1,7 +1,8 @@
 // 客戶：左邊客戶清單（依產業分組、分級篩選、搜尋），右邊一家客戶的競媒廣編、檔期、提案、拜訪筆記。
 // 業務只看得到指派給自己的客戶；副總經理看全部客戶與本部門業務的筆記提案；總經理、系統管理員全部。
 // 端點（/api/assignments、/api/client、/api/notes、/api/client-meta）由多人使用版提供。
-import { el, icon, empty, safeUrl, fmtDate, tag, td, table } from '../dom.js';
+import { el, icon, empty, safeUrl, fmtDate, tag, td, table, LABEL } from '../dom.js';
+import { barList } from '../charts.js';
 import { api } from '../api.js';
 import { me, can } from '../me.js';
 import { openProposal, chip, STATUS, toast, clientDatalist, timeTw, select, input, field, textarea, dialog, fold } from '../ui.js';
@@ -220,7 +221,7 @@ async function loadDetail(name, box, users, refresh) {
   drawSeg();
   drawPane();
   const back = el('a', { class: 'desk-back', href: '#clients' }, '← 全部客戶');
-  box.replaceChildren(back, el('div', { class: 'card' }, head, assignees), el('div', { class: 'filters' }, seg), pane);
+  box.replaceChildren(back, el('div', { class: 'card' }, head, snapshot(c), assignees), el('div', { class: 'filters' }, seg), pane);
 }
 
 function notes(name, list, users, refresh) {
@@ -264,4 +265,31 @@ function notes(name, list, users, refresh) {
       );
     }),
   ];
+}
+
+// 客戶快照：四個數字加各媒體判定分布，先看圖再決定要不要往下看明細
+const VERDICT_COLOR = { sponsored: 'var(--c-sponsored)', exec: 'var(--c-exec)', suspect: 'var(--c-suspect)', editorial: 'var(--c-line-strong)' };
+function snapshot(c) {
+  const sp = c.articles.filter((h) => h.verdict === 'sponsored').length;
+  const last = c.articles.map((h) => h.date).filter(Boolean).sort().pop();
+  const open = c.proposals.filter((p) => ['idea', 'researching', 'pitched'].includes(p.status)).length;
+  const tile = (ic, label, v, unit) => el('li', {}, el('span', { class: 'kpi-ic' }, icon(ic)), el('span', { class: 'st-l' }, label), el('span', { class: 'st-v num' }, String(v), unit ? el('small', {}, unit) : null));
+  const bySrc = {};
+  for (const h of c.articles) (bySrc[h.source] ||= {})[h.verdict] = (bySrc[h.source]?.[h.verdict] || 0) + 1;
+  const rows = Object.entries(bySrc)
+    .map(([src, v]) => ({ label: c.names?.[src] || src, value: Object.values(v).reduce((a, b) => a + b, 0), parts: Object.keys(VERDICT_COLOR).map((k) => [VERDICT_COLOR[k], v[k] || 0, LABEL[k]]) }))
+    .sort((a, b) => b.value - a.value);
+  return el(
+    'div',
+    { class: 'snapshot' },
+    el(
+      'ul',
+      { class: 'stat-tiles' },
+      tile('megaphone', '確定廣編', sp, '篇'),
+      tile('calendar', '進行中檔期', c.campaigns.filter((k) => k.active).length, '檔'),
+      tile('bulb', '進行中提案', open, '件'),
+      tile('clock', '最近一篇', last ? fmtDate(last).slice(5).replace('-', '/') : '—')
+    ),
+    rows.length ? el('div', { class: 'snap-media' }, el('p', { class: 'label' }, '各媒體提到這家客戶的文章（依判定）'), barList(rows)) : null
+  );
 }

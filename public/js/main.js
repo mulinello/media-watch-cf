@@ -8,10 +8,11 @@ import { me, can, ROLE_LABEL } from './me.js';
 
 // 頂欄六區，依業務的工作排序；有子頁的區在頁首下方列子頁籤。need：最低角色（見 me.js）
 const SECTIONS = [
-  { key: 'today', label: '今日', mod: './views/home.js' },
-  { key: 'search', label: '搜尋', mod: './views/search.js' },
+  { key: 'today', label: '今日', icon: 'home', mod: './views/home.js' },
+  { key: 'search', label: '搜尋', icon: 'search', mod: './views/search.js' },
   {
     key: 'clients',
+    icon: 'building',
     label: '客戶',
     tabs: [
       { key: 'desk', label: '客戶', mod: './views/clientdesk.js' },
@@ -20,6 +21,7 @@ const SECTIONS = [
   },
   {
     key: 'market',
+    icon: 'chart',
     label: '市場',
     tabs: [
       { key: 'industry', label: '產業雷達', mod: './views/radar.js' },
@@ -29,6 +31,7 @@ const SECTIONS = [
   },
   {
     key: 'proposals',
+    icon: 'bulb',
     label: '提案',
     tabs: [
       { key: 'board', label: '提案機會', mod: './views/proposals.js' },
@@ -37,6 +40,7 @@ const SECTIONS = [
   },
   {
     key: 'admin',
+    icon: 'sliders',
     label: '管理',
     tabs: [
       { key: 'assign', label: '客戶 × 業務', mod: './views/assign.js', need: 'vp' },
@@ -75,7 +79,7 @@ function renderNav() {
   // 區的數字＝子頁待辦數字的合計（例：管理＝待判定作者）
   const count = (s) => (s.tabs || []).filter(visible).reduce((n, t) => n + (Number(store.counts[t.key]) || 0), 0);
   $('#nav').replaceChildren(
-    ...SECTIONS.map((s) => el('button', { type: 'button', 'aria-current': s.key === cur.key ? 'page' : null, onclick: () => go(s.key) }, labelOf(s), count(s) ? el('span', { class: 'count num' }, String(count(s))) : null))
+    ...SECTIONS.map((s) => el('button', { type: 'button', 'aria-current': s.key === cur.key ? 'page' : null, onclick: () => go(s.key) }, s.icon ? icon(s.icon) : null, labelOf(s), count(s) ? el('span', { class: 'count num' }, String(count(s))) : null))
   );
 }
 

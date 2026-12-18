@@ -1,4 +1,4 @@
-// 首頁（總覽）：KPI、今天要處理一定顯示；趨勢、廣告主、產業、檔期、五家今日狀態收在可展開區塊
+// 首頁（總覽）：KPI、今天要處理、各家趨勢與產業分布一定顯示；廣告主矩陣、檔期、今日清單與五家狀態收在可展開區塊
 import { el, td, table, safeUrl, icon } from '../dom.js';
 import { api } from '../api.js';
 import { heatmap, dotMatrix, gantt, legend, barList, sparkline, countUp } from '../charts.js';
@@ -14,14 +14,14 @@ function todoItems(o, go) {
   const notRun = src.filter(([, s]) => !s.ran);
   const warned = src.filter(([, s]) => !s.blocked && s.warnings.length);
   const items = [];
-  if (o.fresh.sponsored.length) items.push({ n: o.fresh.sponsored.length, what: '篇新的確定廣編', hint: '看客戶與產業，決定要不要納入提案', act: ['查看', () => go('hits')] });
-  if (o.fresh.exec.length) items.push({ n: o.fresh.exec.length, what: '篇新的高層專訪', hint: '可能是置入專訪，需人工看過', act: ['查看', () => go('hits')] });
-  if (o.pendingAuthors) items.push({ n: o.pendingAuthors, what: '位作者待判定', hint: '歸類後會立刻重判他的文章，疑似量會下降', act: ['去歸類', () => go('authors')] });
+  if (o.fresh.sponsored.length) items.push({ n: o.fresh.sponsored.length, what: '篇新的確定廣編', hint: '看客戶與產業，決定要不要納入提案', act: ['查看', () => go('hits')], ic: 'megaphone' });
+  if (o.fresh.exec.length) items.push({ n: o.fresh.exec.length, what: '篇新的高層專訪', hint: '可能是置入專訪，需人工看過', act: ['查看', () => go('hits')], ic: 'user' });
+  if (o.pendingAuthors) items.push({ n: o.pendingAuthors, what: '位作者待判定', hint: '歸類後會立刻重判他的文章，疑似量會下降', act: ['去歸類', () => go('authors')], ic: 'edit' });
   if (blocked.length) items.push({ n: blocked.length, what: `家今天被擋：${blocked.map(([, s]) => s.name).join('、')}`, hint: '已停止當天抓取，不會重試；連續數天被擋要調整抓取方式', act: ['執行紀錄', () => go('runs')], bad: true });
   const hourTpe = Number(new Date().toLocaleString('en-US', { timeZone: 'Asia/Taipei', hour: 'numeric', hour12: false }));
   if (notRun.length && hourTpe >= 11) items.push({ n: notRun.length, what: `家今天尚未執行：${notRun.map(([, s]) => s.name).join('、')}`, hint: '09:00 排程應已完成；可能是排程或佇列異常', act: ['執行紀錄', () => go('runs')], bad: true });
   for (const h of o.health || []) items.push({ n: '!', what: h, hint: '系統自動檢查執行紀錄發現的異常，日報也會列出', act: ['執行紀錄', () => go('runs')], bad: true });
-  if (o.reclassify?.status === 'running') items.push({ n: `${o.reclassify.done}`, what: `／${o.reclassify.total} 篇重判中`, hint: o.reclassify.reason, act: ['重新整理', () => go('today')] });
+  if (o.reclassify?.status === 'running') items.push({ n: `${o.reclassify.done}`, what: `／${o.reclassify.total} 篇重判中`, hint: o.reclassify.reason, act: ['重新整理', () => go('today')], ic: 'refresh' });
   if (warned.length) items.push({ n: warned.length, what: `家有警告：${warned.map(([, s]) => s.name).join('、')}`, hint: warned[0][1].warnings[0], act: ['執行紀錄', () => go('runs')], bad: true });
   return items;
 }
@@ -29,10 +29,10 @@ function todoItems(o, go) {
 function todoList(items) {
   const list = el('ol', { class: 'todo compact' });
   if (!items.length) {
-    list.append(el('li', { class: 'ok' }, el('span', { class: 'n num' }, '0'), el('span', { class: 'what' }, '今天沒有要處理的事', el('span', { class: 'label' }, '已檢查新增廣編、待判定作者、被擋與警告、批次與失敗率')), el('span')));
+    list.append(el('li', { class: 'ok' }, el('span', { class: 'n num' }, icon('check')), el('span', { class: 'what' }, '今天沒有要處理的事', el('span', { class: 'label' }, '已檢查新增廣編、待判定作者、被擋與警告、批次與失敗率')), el('span')));
   }
   for (const it of items) {
-    list.append(el('li', { class: it.bad ? 'bad' : null }, el('span', { class: 'n num' }, String(it.n)), el('span', { class: 'what' }, it.what, it.hint && el('span', { class: 'label' }, it.hint)), el('button', { type: 'button', class: 'btn', onclick: it.act[1] }, it.act[0])));
+    list.append(el('li', { class: it.bad ? 'bad' : null }, el('span', { class: 'n num' }, icon(it.bad ? 'alert' : it.ic || 'check'), String(it.n === '!' ? '' : it.n)), el('span', { class: 'what' }, it.what, it.hint && el('span', { class: 'label' }, it.hint)), el('button', { type: 'button', class: 'btn', onclick: it.act[1] }, it.act[0])));
   }
   return list;
 }
@@ -45,9 +45,9 @@ function delta(k) {
   return el('span', { class: 'delta' }, `${sign} ${Math.abs(d)}`, el('span', { class: 'muted' }, ` / 前期 ${k.prev}`));
 }
 
-function kpi(label, value, unit, sub, spark) {
+function kpi(ic, label, value, unit, sub, spark) {
   const n = countUp(el('span', { class: 'num' }), value, { once: !animated });
-  return el('section', { class: 'card kpi' }, el('h3', {}, label), el('p', { class: 'kpi-v' }, n, el('span', { class: 'unit' }, unit)), el('div', { class: 'kpi-foot' }, sub, spark));
+  return el('section', { class: 'card kpi' }, el('h3', {}, el('span', { class: 'kpi-ic' }, icon(ic)), label), el('p', { class: 'kpi-v' }, n, el('span', { class: 'unit' }, unit)), el('div', { class: 'kpi-foot' }, sub, spark));
 }
 
 function card(title, aside, ...body) {
@@ -55,7 +55,7 @@ function card(title, aside, ...body) {
 }
 
 function mediaTile(s) {
-  const st = s.blocked ? el('span', { class: 'tag bad' }, '被擋') : !s.ran ? el('span', { class: 'tag editorial' }, '今天未執行') : s.errors || s.warnings.length ? el('span', { class: 'tag suspect' }, '有警告') : el('span', { class: 'tag good' }, '正常');
+  const st = s.blocked ? el('span', { class: 'tag bad' }, '被擋') : !s.ran ? el('span', { class: 'tag editorial' }, '今天未執行') : s.errors || s.warnings.length ? el('span', { class: 'tag warn' }, '有警告') : el('span', { class: 'tag good' }, '正常');
   return el(
     'li',
     {},
@@ -108,10 +108,10 @@ export default async function today({ go, refreshNav, store }) {
   const kpis = el(
     'div',
     { class: 'kpis' },
-    kpi('確定廣編', k.sponsored.value, '篇', delta(k.sponsored), spk.length ? sparkline(spk) : covDays ? el('span', { class: 'label' }, `已累積 ${covDays} 天`) : null),
-    kpi('高層專訪', k.exec.value, '篇', delta(k.exec)),
-    kpi('廣告主', k.advertisers.value, '家', el('span', { class: 'delta' }, `客戶 ${k.advertisers.clients}・名單外 ${k.advertisers.outside}${k.advertisers.newcomers == null ? '' : `・本期新進 ${k.advertisers.newcomers}`}`, el('br'), el('span', { class: pct >= 30 ? 'warn' : 'muted' }, `另有 ${pct}% 的文章未辨識廣告主`))),
-    kpi('進行中檔期', k.activeCampaigns.value, '檔', el('span', { class: 'delta muted' }, '近 14 天仍有新文的廣告主'))
+    kpi('megaphone', '確定廣編', k.sponsored.value, '篇', delta(k.sponsored), spk.length ? sparkline(spk) : covDays ? el('span', { class: 'label' }, `已累積 ${covDays} 天`) : null),
+    kpi('user', '高層專訪', k.exec.value, '篇', delta(k.exec)),
+    kpi('building', '廣告主', k.advertisers.value, '家', el('span', { class: 'delta' }, `客戶 ${k.advertisers.clients}・名單外 ${k.advertisers.outside}${k.advertisers.newcomers == null ? '' : `・本期新進 ${k.advertisers.newcomers}`}`, el('br'), el('span', { class: pct >= 30 ? 'warn' : 'muted' }, `另有 ${pct}% 的文章未辨識廣告主`))),
+    kpi('calendar', '進行中檔期', k.activeCampaigns.value, '檔', el('span', { class: 'delta muted' }, '近 14 天仍有新文的廣告主'))
   );
   animated = true;
 
@@ -166,7 +166,7 @@ export default async function today({ go, refreshNav, store }) {
     '檔期時間軸',
     el('span', { class: 'label' }, `期間內 ${camp.total} 檔${camp.total > camp.items.length ? `，列出 ${camp.items.length} 檔` : ''}；同一廣告主相隔 21 天內算同一檔`),
     camp.items.length ? gantt(camp.items, r, names) : el('p', { class: 'label' }, '這段期間還沒有可推估的檔期（需辨識出廣告主）'),
-    el('p', { class: 'label' }, '綠色為客戶、灰色為名單外；右端開口表示仍在進行。左端截斷表示檔期在期間前就開始。')
+    el('p', { class: 'label' }, '橘色為客戶、灰色為名單外；右端開口表示仍在進行。左端截斷表示檔期在期間前就開始。')
   );
 
   const indCard = card(
@@ -190,8 +190,10 @@ export default async function today({ go, refreshNav, store }) {
     el('div', { class: 'dash-head' }, el('h2', {}, '總覽'), el('span', { class: 'label' }, `${r.from.replace(/-/g, '/')}–${r.to.replace(/-/g, '/')}，依刊出日`), el('span', { class: 'spacer' }), seg),
     kpis,
     todo,
-    // 圖表、抓取狀態、今日清單預設收起，需要時展開
-    fold('dash-charts', '走勢、廣告主與檔期', note, el('div', { class: 'grid' }, el('div', { class: 'span-8' }, trend), el('div', { class: 'span-4' }, indCard)), advCard, ganttCard),
+    // 主圖表一定顯示；其餘預設收起，需要時展開
+    note,
+    el('div', { class: 'grid' }, el('div', { class: 'span-8' }, trend), el('div', { class: 'span-4' }, indCard)),
+    fold('dash-charts', '廣告主 × 媒體與檔期時間軸', advCard, ganttCard),
     fresh.length ? fold('dash-fresh', `今日新增的確定廣編 ${fresh.length} 篇`, card('今日新增的確定廣編', null, table(['媒體', '標題', '客戶'], fresh))) : null,
     fold('dash-status', '五家抓取狀態', status)
   );

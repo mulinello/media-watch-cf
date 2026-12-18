@@ -204,7 +204,7 @@ export function barList(rows, { max = null, unit = '篇' } = {}) {
       const bar = seq(el('span', { class: 'track' }, ...parts.filter(([, v]) => v > 0).map(([c, v]) => el('i', { style: `width:${(v / top) * 100}%;background:${c}` }))), i);
       const li = el('li', {}, el('span', { class: 'name' }, r.label, r.tag || null, r.sub ? el('span', { class: 'label' }, r.sub) : null), bar, el('span', { class: 'v num' }, String(r.value)));
       const tipRows = parts.length > 1 ? parts.map(([c, v, name]) => [c, name, v]) : [[parts[0][0], r.sub || unit, r.value]];
-      li.addEventListener('pointermove', (e) => showTip(e, r.label, tipRows));
+      li.addEventListener('pointermove', (e) => showTip(e, typeof r.label === 'string' ? r.label : r.label.textContent, tipRows));
       li.addEventListener('pointerleave', hideTip);
       return li;
     })

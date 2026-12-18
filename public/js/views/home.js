@@ -1,6 +1,7 @@
 // 今日：上方是「我的客戶動態」（負責客戶的競媒廣編、提案到期），下方是競媒總覽儀表板。
 // 客戶指派與提案的端點由多人使用版提供，產業新聞由產業雷達提供，還沒上線時略過該區。
-import { el, td, table, fmtDate, safeUrl } from '../dom.js';
+import { el, fmtDate, safeUrl } from '../dom.js';
+import { barList } from '../charts.js';
 import { api, ApiError } from '../api.js';
 import today from './today.js';
 import { STATUS, OPEN_STATUS, openProposal } from '../ui.js';
@@ -18,25 +19,18 @@ async function optional(path) {
 
 function myClients(asg, go) {
   const mine = asg.scope === 'mine';
-  const rows = [...asg.clients].filter((c) => c.lastAd || c.openProposals).sort((a, b) => String(b.lastAd || '').localeCompare(String(a.lastAd || '')) || b.ads90 - a.ads90).slice(0, 8);
+  const rows = [...asg.clients].filter((c) => c.lastAd || c.openProposals).sort((a, b) => (b.ads90 || 0) - (a.ads90 || 0) || String(b.lastAd || '').localeCompare(String(a.lastAd || ''))).slice(0, 8);
   const title = mine ? `我負責的客戶 ${asg.clients.length} 家` : '客戶近期動態';
   const body = rows.length
-    ? table(
-        ['客戶', '近 90 天競媒廣編', '最近一篇', '進行中提案'],
-        rows.map((c) =>
-          el(
-            'tr',
-            {},
-            td('客戶', el('a', { href: `#clients/${encodeURIComponent(c.name)}` }, c.name), 'title'),
-            td('近 90 天競媒廣編', el('span', { class: 'num' }, String(c.ads90 || 0))),
-            td('最近一篇', el('span', { class: 'num' }, c.lastAd ? fmtDate(c.lastAd) : '—'), 'nowrap'),
-            td('進行中提案', el('span', { class: 'num' }, String(c.openProposals || 0)))
-          )
-        ),
-        'compact'
+    ? barList(
+        rows.map((c) => ({
+          label: el('a', { href: `#clients/${encodeURIComponent(c.name)}` }, c.name),
+          sub: [c.lastAd ? `最近 ${fmtDate(c.lastAd).slice(5).replace('-', '/')}` : '', c.openProposals ? `提案 ${c.openProposals} 件` : ''].filter(Boolean).join(' · '),
+          value: c.ads90 || 0,
+        }))
       )
     : el('p', { class: 'label' }, mine && !asg.clients.length ? '還沒有指派給你的客戶，請主管在「管理／客戶 × 業務」指派。' : '負責客戶近 90 天沒有競媒廣編，也沒有進行中的提案。');
-  return el('section', { class: 'card' }, el('div', { class: 'card-h' }, el('h3', {}, title), el('button', { type: 'button', class: 'btn', onclick: () => go('clients') }, '全部客戶')), body);
+  return el('section', { class: 'card' }, el('div', { class: 'card-h' }, el('h3', {}, title), el('span', { class: 'label' }, '近 90 天競媒廣編篇數'), el('button', { type: 'button', class: 'btn', onclick: () => go('clients') }, '全部客戶')), body);
 }
 
 function dueSoon(list, go) {

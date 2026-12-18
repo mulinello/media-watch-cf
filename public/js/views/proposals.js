@@ -3,7 +3,7 @@
 import { el, icon, empty, td, table, safeUrl } from '../dom.js';
 import { api, ApiError } from '../api.js';
 import { me } from '../me.js';
-import { openProposal, chip, STATUS, OPEN_STATUS, timeTw, clientDatalist } from '../ui.js';
+import { openProposal, chip, STATUS, OPEN_STATUS, timeTw, clientDatalist, pipeline } from '../ui.js';
 
 let state = { status: 'open', q: '', industry: '' };
 
@@ -82,6 +82,7 @@ export default async function proposals({ go }) {
   return el(
     'div',
     {},
+    list.length ? pipeline(list) : null,
     el('div', { class: 'filters' }, seg, ind, q, el('span', { class: 'spacer' }), el('button', { type: 'button', class: 'btn primary', onclick: () => openProposal({}, refresh) }, icon('plus'), '新增提案')),
     box
   );
