@@ -1,6 +1,7 @@
 {
   "windowDays": 30,
   "retentionDays": 45,
+  "archiveDays": 1095,
   "timeoutMs": 20000,
   "minIntervalMs": 1000,
   "maxBytes": 600000,

@@ -18,7 +18,7 @@ export async function finalize(env) {
       await reclassifyAuthor(env, name);
     }
   }
-  const pruned = await db.prune(settings.retentionDays);
+  const pruned = await db.prune(settings.retentionDays, settings.archiveDays);
   const last = (await db.getState('report:last'))?.at || new Date(Date.now() - 86400e3).toISOString();
   const fresh = await db.newSince(last);
   const issues = healthIssues(await db.runs(4), settings, await blockedToday(db, settings));

@@ -10,6 +10,9 @@ import { finalize, summary, overview } from './report.js';
 import SETTINGS from '../config/settings.json' with { type: 'json' };
 import { validateClients, clean, cleanDay, cleanUrl, cleanText, cleanEmail, oneOf } from './validate.js';
 import { csvCell } from './core/csv.js';
+import { parseQuery, parseFilters, MAX_PAGE } from './core/search.js';
+import { splitAdvertisers, VERDICT_LABEL } from './core/overrides.js';
+import { reclassifyIds } from './pipeline.js';
 import { radarApi } from './radar/api.js';
 import { startRadar, handleRadar } from './radar/pipeline.js';
 
@@ -444,6 +447,7 @@ async function api(req, env, url, a) {
   if (p === '/api/saved' && m === 'GET') return json(await db.saved(a.user));
   if (p === '/api/save' && m === 'POST') {
     const b = await readJson(req);
+    if (!b || typeof b !== 'object' || Array.isArray(b)) return json({ error: '格式不正確' }, 400);
     const id = clean(b.id, 300);
     if (!id) return json({ error: '缺少 id' }, 400);
     await db.save(a.user, id, b.action === 'remove');
@@ -548,6 +552,93 @@ async function api(req, env, url, a) {
   return json({ error: 'not found' }, 404);
 }
 
+// ---------- 精準搜尋與人工更正 ----------
+const VERDICTS = ['sponsored', 'exec', 'suspect', 'editorial'];
+// 業務以上可更正判定；副總經理以上可看更正說明與更正清單
+const mayCorrect = (a) => can(a, 'sales');
+const mayManage = (a) => can(a, 'vp');
+const CSV_MAX = 2000;
+/** 一般業務只看到「已人工更正」與更正者，看不到更正說明 */
+function redact(item, a) {
+  if (!item || mayManage(a)) return item;
+  return { ...item, override: item.override ? { ...item.override, note: null } : item.override, reasons: (item.reasons || []).filter((x) => !String(x).startsWith('說明：')) };
+}
+
+/** 索引尚未建立（剛部署）時自動排一次全庫重判補齊；回傳目前進度給前端顯示 */
+async function searchIndexStatus(env, db) {
+  if (await db.getState('search:ready')) return null;
+  let st = await db.getState('reclassify');
+  const stale = !st || st.status !== 'running' || Date.now() - Date.parse(st.updatedAt) > 15 * 60e3;
+  if (stale) st = await startReclassify(env, '建立全文索引');
+  return { done: st.done || 0, total: st.total || 0 };
+}
+
+async function searchApi(req, env, url, a) {
+  const p = url.pathname;
+  const m = req.method;
+  if (!['/api/search', '/api/search.csv', '/api/override', '/api/overrides'].includes(p)) return null;
+  const db = new DB(env.DB);
+  const names = Object.fromEntries(SOURCE_IDS.map((s) => [s, SETTINGS.sources[s].name]));
+
+  if (p === '/api/search' && m === 'GET') {
+    const f = parseFilters(url.searchParams, SOURCE_IDS);
+    const q = parseQuery(f.q);
+    // 分面要掃較多列：有關鍵字、指定企業或作者時才算
+    const facets = !!(q.match || q.likes.length || f.advertiser || f.client || f.author || f.corrected);
+    const [r, indexing] = await Promise.all([db.search(f, q, { facets }), searchIndexStatus(env, db)]);
+    return json({ ...r, items: r.items.map((x) => redact(x, a)), page: f.page, size: f.size, maxPage: MAX_PAGE, csvMax: CSV_MAX, dropped: q.dropped, terms: q.terms, names, indexing });
+  }
+  if (p === '/api/search.csv' && m === 'GET') {
+    // 一句查完（不算總數、不分頁），整次請求只用一次 D1 查詢；上限 2000 筆，畫面上會先提示
+    const f = { ...parseFilters(url.searchParams, SOURCE_IDS), page: 1, size: CSV_MAX };
+    const q = parseQuery(f.q);
+    const all = (await db.search(f, q, { facets: false, count: false })).items.map((r) => redact(r, a));
+    // 外來標題可能以 = + - @ 開頭：csvCell 會加單引號，避免試算表當成公式執行
+    const head = ['媒體', '判定', '日期', '標題', '作者', '廣告主', '產業', '提及客戶', '判定依據', '人工更正', '網址'];
+    const body = all.map((r) =>
+      [names[r.source], VERDICT_LABEL[r.verdict], r.date?.slice(0, 10), r.title, r.author, r.advertisers.map((x) => x.name).join('、'), r.industries.join('、'), r.clients.join('、'), r.reasons.join('；'), r.override ? r.override.by : '', r.url]
+        .map(csvCell)
+        .join(',')
+    );
+    return new Response('\ufeff' + [head.join(','), ...body].join('\n'), {
+      headers: { 'content-type': 'text/csv; charset=utf-8', 'content-disposition': 'attachment; filename="media-watch-search.csv"', 'cache-control': 'no-store', ...SEC },
+    });
+  }
+  // 更正清單含更正者與說明，只給主管以上
+  if (p === '/api/overrides' && m === 'GET') {
+    if (!mayManage(a)) return json({ error: '這個帳號不能看更正清單' }, 403);
+    return json(await db.recentOverrides(100));
+  }
+
+  // 人工更正：判定與廣告主。clear 為取消更正、回到規則判定
+  if (p === '/api/override' && m === 'POST') {
+    if (!mayCorrect(a)) return json({ error: '這個帳號不能更正判定' }, 403);
+    const b = await readJson(req);
+    if (!b || typeof b !== 'object' || Array.isArray(b)) return json({ error: '格式不正確' }, 400);
+    const id = clean(b.id, 300);
+    const art = id && (await db.articleById(id));
+    if (!art) return json({ error: '找不到文章' }, 404);
+    if (b.clear === true) {
+      await db.clearOverride(id);
+      await db.audit(a.user, 'override.clear', id, null);
+    }
+    else {
+      const verdict = b.verdict == null || b.verdict === '' ? null : VERDICTS.includes(b.verdict) ? b.verdict : undefined;
+      if (verdict === undefined) return json({ error: '判定值不正確' }, 400);
+      const advertiser = splitAdvertisers(clean(b.advertiser, 200)).join('、') || null;
+      if (!verdict && !advertiser) return json({ error: '請選擇正確判定或填入廣告主' }, 400);
+      // 沒帶 note 表示沿用資料庫當下的說明
+      await db.setOverride(id, { verdict, advertiser, note: clean(b.note, 200) || null, keepNote: b.note === undefined }, a.user);
+      await db.audit(a.user, 'override.set', id, { verdict, advertiser, ...(b.note === undefined ? {} : { note: clean(b.note, 200) || null }), was: art.verdict });
+    }
+    // 立即重判這一篇（帳本、全文索引一起更新）；之後的掃描與全庫重判也會沿用
+    await reclassifyIds(env, [id]);
+    const [r] = (await db.search({ ...parseFilters(new URLSearchParams(), SOURCE_IDS), idEq: id }, parseQuery(''), { facets: false, count: false })).items;
+    return json({ ok: true, article: redact(r || (await db.articleById(id)), a) });
+  }
+  return json({ error: 'method not allowed' }, 405);
+}
+
 // 瀏覽紀錄：只記「使用者主動做的事」（開啟系統、搜尋、看客戶、看報表、匯出），不記畫面內的輔助請求
 // 會回機密或管理資料的讀取端點：不用 30 秒帳號快取，降級或停用後立即生效
 const FRESH_PATHS = new Set(['/api/users', '/api/audit', '/api/audit.csv', '/api/usage', '/api/assignments', '/api/client', '/api/client-meta', '/api/proposals', '/api/notes']);
@@ -600,7 +691,7 @@ export default {
       if (url.pathname === '/api/me' && req.method === 'GET') {
         if (a.via === 'access') await new DB(env.DB).touchUser(a.user).catch((e) => console.warn('last_seen 寫入失敗', e));
         res = json({ user: a.user, name: a.name || '', role: a.role, dept: a.dept || null, via: a.via });
-      } else res = await api(req, env, url, a);
+      } else res = (await searchApi(req, env, url, a)) || (await api(req, env, url, a));
       // 只記成功的瀏覽；403、404 不算
       if (req.method === 'GET' && res.ok) ctx?.waitUntil?.(logView(env, a, url));
       return res;

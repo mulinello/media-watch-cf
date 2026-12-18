@@ -52,8 +52,9 @@ function prominentClients(row, ctx) {
 export function advertisersOf(row, ctx, idx = clientIndex(ctx.clients)) {
   if (!LEDGER_VERDICTS.has(row.verdict)) return [];
   // 高層專訪只有標題帶專訪線索詞（專訪、談、揭密…）才進帳本；
+  // 人工更正為高層專訪（row.manual）時相信人工判斷。
   // 「職稱＋客戶名」那條規則會把「黃仁勳不該當輝達執行長」這類新聞也標成高層專訪，不能當成企業出錢的證據
-  if (row.verdict === 'exec' && !(ctx.signals?.execCues || []).some((t) => termIn(row.title || '', t))) return [];
+  if (row.verdict === 'exec' && !row.manual && !(ctx.signals?.execCues || []).some((t) => termIn(row.title || '', t))) return [];
   const out = new Map();
   // 名單外企業沒有登記產業，用標題摘要比對到的產業主題代替
   const topic = (row.industries || [])[0] || null;

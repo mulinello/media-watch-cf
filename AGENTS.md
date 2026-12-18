@@ -23,11 +23,13 @@ HTTP /api/* ─► auth.js（Cloudflare Access 或 ADMIN_TOKEN）─► index.js
 | `src/core/classify.js` | 判定規則，純函式，改規則只動這裡和 `config/signals.json` |
 | `src/core/parse.js` | HTML、JSON-LD、sitemap 解析 |
 | `src/core/advertisers.js` | 廣告主歸戶（客戶名單＋作者欄機構名）與帳本訊號：新進、換媒體、停投、名單外 |
+| `src/core/search.js` | 全文搜尋：中文雙字切詞、查詢語法（AND、OR、-排除、引號）、篩選條件轉 SQL。索引表 `articles_fts`（FTS5），rowid 由文章 id 雜湊，內容沒變不重寫 |
+| `src/core/overrides.js` | 人工更正：判定與廣告主（`overrides` 表，永久保留），`judge()` 先跑規則再套更正，掃描與重判都沿用 |
 | `src/sources/index.js` | 五家抓取策略；新增媒體在這裡加物件，並把網域加進 `allowedHosts` |
 | `src/net/http.js` | 對外請求：白名單、robots.txt、同站間隔、串流截斷、被擋即停 |
 | `src/net/browser.js` | Browser Run，只用在 SPA 頁面，每日秒數有上限 |
 | `src/pipeline.js` | 佇列流程與設定覆寫（D1 `state.settings` 可蓋過 `config/settings.json`） |
-| `src/db.js` | D1 存取，全部參數綁定。`ledger` 表永久保存（不隨文章 45 天刪除） |
+| `src/db.js` | D1 存取，全部參數綁定。`ledger` 表永久保存；一般報導 45 天刪除，廣編、專訪、疑似保留 `archiveDays`（三年），收藏與人工更正過的不刪 |
 | `src/report.js` | 收尾、日報、`healthIssues()` 健康檢查（清單 0 篇、批次未完成、失敗率、連續無收錄） |
 | `src/radar/` | 產業雷達：`parse.js`（RSS、列表頁、文章頁）、`match.js`（客戶、產業、重要性，規則決定）、`ai.js`（Workers AI 摘要與保底）、`pipeline.js`、`api.js`（/api/radar/*）。來源、產業關鍵字、重點客戶、AI 上限在 `config/radar.json`，D1 `state.radar:settings` 可覆寫 |
 | `src/auth.js`、`src/validate.js` | 存取控制與輸入驗證 |
