@@ -85,7 +85,7 @@ export default async function clientdesk({ param, go }) {
 
   drawSeg();
   drawList();
-  if (param) loadDetail(param, detail, users, () => go(`clients/${param}`));
+  if (param) loadDetail(param, detail, users, () => go(`clients/${encodeURIComponent(param)}`));
   else detail.append(el('div', { class: 'empty' }, el('strong', {}, '選一家客戶'), asg.clients.length ? '看這家客戶的競媒廣編、檔期、提案與拜訪筆記。' : ''));
 
   const scopeText = asg.scope === 'mine' ? '你負責的客戶。' : asg.scope === 'dept' ? `全部客戶；筆記與提案顯示${me.dept || '本'}部門業務的。` : '全部客戶，以及全部業務的筆記與提案。';
@@ -104,7 +104,7 @@ function addClient(go) {
   dialog('新增客戶', [field('客戶名稱', n), field('產業', ind), field('分級', t), el('p', { class: 'label' }, '這裡只建立業務用的客戶卡。要讓雷達用這個名字判定廣編，請系統管理員加到「管理／客戶名單」。')], async () => {
     await api('/api/client-meta', { name: n.value.trim(), industry: ind.value.trim(), tier: t.value });
     toast('已新增客戶');
-    go(`clients/${n.value.trim()}`);
+    go(`clients/${encodeURIComponent(n.value.trim())}`);
   }, '建立');
 }
 

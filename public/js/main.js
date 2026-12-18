@@ -64,8 +64,17 @@ const expand = (raw) => {
 };
 
 /** 目前位置：區 s、子頁 t（無子頁的區為 null）、參數 param */
+// 網址片段可能被手動改壞（例如 %E0），解不開就當原字串，不讓整頁掛掉
+const dec = (x) => {
+  try {
+    return decodeURIComponent(x);
+  } catch {
+    return x;
+  }
+};
 function route() {
-  const [sec, sub, ...rest] = expand(decodeURIComponent(location.hash.slice(1))).split('/');
+  // 先切段再解碼：客戶名稱或關鍵字裡的 / 已編碼成 %2F，不會被當成分段
+  const [sec, sub, ...rest] = expand(location.hash.slice(1)).split('/').map(dec);
   const s = SECTIONS.find((x) => x.key === sec) || SECTIONS[0];
   if (!s.tabs) return { s, t: null, param: [sub, ...rest].filter(Boolean).join('/') };
   const tabs = s.tabs.filter(visible);
@@ -95,7 +104,7 @@ function subTabs(s, cur) {
 /** go('market/stats')、go('hits')（舊名）、go('clients/全聯') */
 export function go(k) {
   const target = `#${expand(k)}`;
-  if (decodeURIComponent(location.hash) !== target) location.hash = target;
+  if (dec(location.hash) !== dec(target)) location.hash = target;
   else render();
   closeMenu();
 }
