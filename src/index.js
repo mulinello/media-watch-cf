@@ -12,6 +12,8 @@ import { validateClients, clean } from './validate.js';
 import { parseQuery, parseFilters } from './core/search.js';
 import { splitAdvertisers, VERDICT_LABEL } from './core/overrides.js';
 import { reclassifyIds } from './pipeline.js';
+import { radarApi } from './radar/api.js';
+import { startRadar, handleRadar } from './radar/pipeline.js';
 
 const SEC = {
   'x-content-type-options': 'nosniff',
@@ -49,10 +51,12 @@ async function readJson(req, maxBytes = 200000) {
   return JSON.parse(body);
 }
 
-async function api(req, env, url) {
+async function api(req, env, url, a = {}) {
   const db = new DB(env.DB);
   const p = url.pathname;
   const m = req.method;
+  const radar = await radarApi(req, env, url, { json, readJson, user: a });
+  if (radar) return radar;
   if (p === '/api/summary' && m === 'GET') return text(await summary(env));
   if (p === '/api/data' && m === 'GET') {
     const days = Math.min(90, Math.max(1, Number(url.searchParams.get('days')) || SETTINGS.windowDays));
@@ -260,7 +264,7 @@ export default {
     if (!a.user) return json({ error: a.error }, a.status);
     try {
       if (url.pathname === '/api/me' && req.method === 'GET') return json({ user: a.user, via: a.via });
-      return (await searchApi(req, env, url, a)) || (await api(req, env, url));
+      return (await searchApi(req, env, url, a)) || (await api(req, env, url, a));
     } catch (e) {
       const status = e.status || (e instanceof SyntaxError ? 400 : 500);
       if (status === 500) console.error(e);
@@ -270,7 +274,9 @@ export default {
 
   async scheduled(event, env, ctx) {
     // wrangler.jsonc：01:00 UTC（台北 09:00）掃描，04:00 UTC（台北 12:00）收尾與推播
+    // 00:30 UTC（台北 08:30）產業雷達
     if (event.cron === env.CRON_FINALIZE) ctx.waitUntil(finalize(env));
+    else if (event.cron === env.CRON_RADAR) ctx.waitUntil(startRadar(env));
     else ctx.waitUntil(startScan(env));
   },
 
@@ -280,6 +286,7 @@ export default {
         if (msg.body.type === 'discover') await handleDiscover(env, msg.body);
         else if (msg.body.type === 'fetch') await handleFetch(env, msg.body);
         else if (msg.body.type === 'reclassify') await handleReclassify(env, msg.body);
+        else if (msg.body.type?.startsWith('radar-')) await handleRadar(env, msg.body);
         msg.ack();
       } catch (e) {
         console.error(e);
