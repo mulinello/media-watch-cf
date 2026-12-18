@@ -1,5 +1,5 @@
 // 客戶：左邊客戶清單（依產業分組、分級篩選、搜尋），右邊一家客戶的競媒廣編、檔期、提案、拜訪筆記。
-// 業務只看得到指派給自己的客戶；副總經理看全部客戶與本部門業務的筆記提案；總經理、管理員全部。
+// 業務只看得到指派給自己的客戶；副總經理看全部客戶與本部門業務的筆記提案；總經理、系統管理員全部。
 // 端點（/api/assignments、/api/client、/api/notes、/api/client-meta）由多人使用版提供。
 import { el, icon, empty, safeUrl, fmtDate, tag, td, table } from '../dom.js';
 import { api } from '../api.js';
@@ -100,7 +100,7 @@ function addClient(go) {
   const n = input('', { required: true, maxlength: '40' });
   const ind = input('', { maxlength: '20', placeholder: '例：學校、醫療' });
   const t = select('prospect', Object.entries(TIER));
-  dialog('新增客戶', [field('客戶名稱', n), field('產業', ind), field('分級', t), el('p', { class: 'label' }, '這裡只建立業務用的客戶卡。要讓雷達用這個名字判定廣編，請管理員加到「管理／客戶名單」。')], async () => {
+  dialog('新增客戶', [field('客戶名稱', n), field('產業', ind), field('分級', t), el('p', { class: 'label' }, '這裡只建立業務用的客戶卡。要讓雷達用這個名字判定廣編，請系統管理員加到「管理／客戶名單」。')], async () => {
     await api('/api/client-meta', { name: n.value.trim(), industry: ind.value.trim(), tier: t.value });
     toast('已新增客戶');
     go(`clients/${n.value.trim()}`);
@@ -172,7 +172,7 @@ async function loadDetail(name, box, users, refresh) {
               ),
               'compact'
             )
-          : empty('競媒近期沒有提到這家客戶', c.inList ? '有新的廣編或報導時會出現在這裡。' : '這家客戶不在雷達判定名單，請管理員加到客戶名單後才會比對。')
+          : empty('競媒近期沒有提到這家客戶', c.inList ? '有新的廣編或報導時會出現在這裡。' : '這家客戶不在雷達判定名單，請系統管理員加到客戶名單後才會比對。')
       );
     } else if (cur === 'campaigns') {
       pane.replaceChildren(
@@ -224,7 +224,7 @@ async function loadDetail(name, box, users, refresh) {
 }
 
 function notes(name, list, users, refresh) {
-  const t = textarea('', { placeholder: '拜訪紀錄、窗口、預算時程（只有你、你的主管與管理員看得到）', rows: '3', maxlength: '5000', 'aria-label': '新增筆記' });
+  const t = textarea('', { placeholder: '拜訪紀錄、窗口、預算時程（只有你、你的主管與系統管理員看得到）', rows: '3', maxlength: '5000', 'aria-label': '新增筆記' });
   const add = el('button', { type: 'button', class: 'btn primary' }, '新增筆記');
   const msg = el('span', { class: 'inline-msg', role: 'status' });
   add.addEventListener('click', async () => {

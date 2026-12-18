@@ -97,7 +97,7 @@ export function openProposal(p = {}, onSaved) {
       field('切入理由', f.angle, '為什麼現在找這家談、有什麼根據'),
       field('下一步', f.next),
       el('div', { class: 'fld-row' }, field('進度', f.status), field('預計日期', f.due)),
-      el('p', { class: 'label' }, '提案只有你自己、你的主管與管理員看得到。'),
+      el('p', { class: 'label' }, '提案只有你自己、你的主管與系統管理員看得到。'),
       sources.length ? el('div', { class: 'fld' }, el('span', { class: 'label' }, '來源'), el('ul', { class: 'plain' }, ...sources.map((s) => el('li', {}, el('a', { href: safeUrl(s.url), target: '_blank', rel: 'noopener noreferrer' }, s.title || s.url))))) : null,
       p.owner && p.owner !== me.user ? el('p', { class: 'label' }, `建立者：${p.owner}`) : null,
     ].filter(Boolean),

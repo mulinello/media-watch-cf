@@ -1,4 +1,4 @@
-// 提案機會：全部看得到的提案，依進度篩選；業務只看自己的，副總經理看本部門，總經理與管理員看全部。
+// 提案機會：全部看得到的提案，依進度篩選；業務只看自己的，副總經理看本部門，總經理與系統管理員看全部。
 // 端點 /api/proposals 由多人使用版提供。
 import { el, icon, empty, td, table, safeUrl } from '../dom.js';
 import { api, ApiError } from '../api.js';
