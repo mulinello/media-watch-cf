@@ -31,7 +31,7 @@ const routes = {
 
   'www.cw.com.tw/robots.txt': 'User-agent: *\nDisallow: /api/\nDisallow: /search\n',
   'www.cw.com.tw/': '<a href="/article/5143910">a</a><a href="/article/5143909">b</a>',
-  'www.cw.com.tw/article/5143910': page('<title>t</title>', `<div class="advertorial-type">贊助</div><h1>台電攜手打造智慧電網</h1><div>文 <a href="/author/999">天下整合傳播部</a></div>`),
+  'www.cw.com.tw/article/5143910': page(`<title>t</title><meta property="article:published_time" content="${now}">`, `<div class="advertorial-type">贊助</div><h1>台電攜手打造智慧電網</h1><div>文 <a href="/author/999">天下整合傳播部</a></div>`),
   'www.cw.com.tw/article/5143909': page(`<meta property="article:published_time" content="${now}">`, `<a href="/author/1">導覽</a><h1>貿聯董事長梁華哲</h1><div>文 <a href="/author/73">吳琬瑜</a></div>`),
 
   'www.wealth.com.tw/robots.txt': 'User-agent: *\nAllow: /\n',
