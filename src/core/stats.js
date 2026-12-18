@@ -1,3 +1,4 @@
+import { csvCell } from './csv.js';
 // 競媒統計：指定期間內，各家媒體的廣編數、廣告主與產業分布。純函式，Workers 與測試共用。
 // 來源是 ledger（永久保存）。一篇文章可能對應多個廣告主，所以「篇數」一律以 article_id 去重。
 
@@ -59,7 +60,7 @@ export function parseRange(from, to, now = Date.now()) {
 
 /** 統計結果轉 CSV（UTF-8 BOM，Excel 直接開不會亂碼） */
 export function statsCsv(stats, names, range) {
-  const q = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+  const q = csvCell;
   const lines = [['期間', '媒體', '廣告主', '是否客戶', '產業', '篇數'].map(q).join(',')];
   const period = `${range.from}~${range.to}`;
   for (const [s, b] of Object.entries(stats.sources)) {

@@ -9,6 +9,7 @@ import { buildDashboard, dashRange, timelineCampaigns } from './core/dashboard.j
 import { finalize, summary, overview } from './report.js';
 import SETTINGS from '../config/settings.json' with { type: 'json' };
 import { validateClients, clean, cleanDay, cleanUrl, cleanText, cleanEmail, oneOf } from './validate.js';
+import { csvCell } from './core/csv.js';
 
 const SEC = {
   'x-content-type-options': 'nosniff',
@@ -129,7 +130,7 @@ async function teamApi(req, env, url, a, db) {
     if (!can(a, 'admin')) return forbid('admin');
     const days = Math.min(Math.max(Number(url.searchParams.get('days')) || 30, 1), 365);
     const rows = await db.auditLog({ user: cleanEmail(url.searchParams.get('user')), days, limit: 20000 });
-    const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+    const esc = csvCell;
     const tw = (iso) => new Date(Date.parse(iso) + 8 * 3600e3).toISOString().replace('T', ' ').slice(0, 19);
     const body = rows.map((r) => [tw(r.at), r.user_email, r.action, r.target, r.detail ? JSON.stringify(r.detail) : ''].map(esc).join(','));
     await db.audit(me, 'export.audit', null, { days });
@@ -439,7 +440,7 @@ async function api(req, env, url, a) {
     const rows = await db.saved(a.user);
     const fmt = url.searchParams.get('format');
     if (fmt === 'csv') {
-      const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+      const esc = csvCell;
       const head = ['媒體', '判定', '日期', '標題', '作者', '客戶', '網址'];
       const body = rows.map((r) => [SETTINGS.sources[r.source]?.name, r.verdict, r.date, r.title, r.author, (r.clients || []).join('、'), r.url].map(esc).join(','));
       return new Response('﻿' + [head.join(','), ...body].join('\n'), {
