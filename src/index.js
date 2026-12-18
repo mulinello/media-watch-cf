@@ -48,11 +48,11 @@ async function readJson(req, maxBytes = 200000) {
   return JSON.parse(body);
 }
 
-async function api(req, env, url) {
+async function api(req, env, url, a = {}) {
   const db = new DB(env.DB);
   const p = url.pathname;
   const m = req.method;
-  const radar = await radarApi(req, env, url, { json, readJson });
+  const radar = await radarApi(req, env, url, { json, readJson, user: a });
   if (radar) return radar;
   if (p === '/api/summary' && m === 'GET') return text(await summary(env));
   if (p === '/api/data' && m === 'GET') {
@@ -186,7 +186,7 @@ export default {
     if (!a.user) return json({ error: a.error }, a.status);
     try {
       if (url.pathname === '/api/me' && req.method === 'GET') return json({ user: a.user, via: a.via });
-      return await api(req, env, url);
+      return await api(req, env, url, a);
     } catch (e) {
       const status = e.status || (e instanceof SyntaxError ? 400 : 500);
       if (status === 500) console.error(e);

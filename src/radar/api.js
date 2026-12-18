@@ -5,9 +5,12 @@ import { radarConfig, startRadar } from './pipeline.js';
 import { clean } from '../validate.js';
 
 const pick = (v, list) => (list.includes(v) ? v : '');
+// 「立即蒐集」：AI 額度全站共用，只給系統管理員、總經理、副總經理。
+// 多人版（角色 admin／gm／vp／sales）合併前 authenticate 不帶 role，維持所有登入者可用。
+export const canRunRadar = (user) => !user?.role || ['admin', 'gm', 'vp'].includes(user.role);
 
 /** 回傳 Response；不是雷達的路徑回 null。json(data, status)、readJson(req) 由 index.js 傳入 */
-export async function radarApi(req, env, url, { json, readJson }) {
+export async function radarApi(req, env, url, { json, readJson, user }) {
   const p = url.pathname;
   if (!p.startsWith('/api/radar/')) return null;
   const m = req.method;
@@ -58,11 +61,13 @@ export async function radarApi(req, env, url, { json, readJson }) {
       sources: cfg.sources.map((s) => ({ id: s.id, name: s.name, kind: s.kind, industry: s.industry || '', enabled: !!s.enabled, note: s.note || '', url: s.url, total: byId[s.id]?.n || 0, latest: byId[s.id]?.latest || null })),
       overview,
       lastRun: last,
+      canRun: canRunRadar(user),
       ai: { enabled: cfg.ai.enabled && !!env.AI, model: cfg.ai.model, usedToday: aiToday?.n || 0, dailyMax: cfg.ai.dailyMax },
     });
   }
   if (p === '/api/radar/run' && m === 'POST') {
     await readJson(req);
+    if (!canRunRadar(user)) return json({ error: '只有管理員、總經理、副總經理可以手動蒐集' }, 403);
     const lastAt = (await db.getState('radar:manual'))?.at || 0;
     if (Date.now() - lastAt < 3600e3) return json({ error: '一小時內已手動執行過' }, 429);
     await db.setState('radar:manual', { at: Date.now() });

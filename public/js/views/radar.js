@@ -203,10 +203,7 @@ export default async function radar(ctx = {}) {
     { class: 'label' },
     `每日 08:30 自動蒐集 ${enabled.length} 個官方來源（${enabled.map((s) => s.name).join('、')}）。上次執行：${last}。`,
     meta.ai.enabled ? `今日自動摘要 ${meta.ai.usedToday}／${meta.ai.dailyMax} 則。` : '自動摘要未啟用，顯示原文前段。',
-    ' ',
-    runBtn,
-    ' ',
-    runMsg
+    meta.canRun ? [' ', runBtn, ' ', runMsg] : null
   );
 
   // 常用篩選（期間、產業、搜尋）放外面；客戶、重要性、類型與來源狀態預設收合

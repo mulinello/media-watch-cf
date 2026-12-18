@@ -6,6 +6,7 @@ import { normDate, parseFeed, parseList, parseDetail, canonical } from '../src/r
 import { matchClients, industryOf, typeOf, importanceOf, relevant } from '../src/radar/match.js';
 import { parseAiOutput, fallbackSummary, buildPrompt } from '../src/radar/ai.js';
 import { buildItem } from '../src/radar/pipeline.js';
+import { canRunRadar } from '../src/radar/api.js';
 
 const today = new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 10);
 const src = (id) => RADAR.sources.find((s) => s.id === id);
@@ -160,4 +161,10 @@ test('設定檔：來源網址都是 https、樣式可編譯、產業九項', ()
     if (s.industry) assert.ok(RADAR.industries[s.industry], `${s.id} 產業 ${s.industry}`);
   }
   for (const c of RADAR.clients) assert.ok(RADAR.industries[c.industry], c.name);
+});
+
+test('立即蒐集權限：業務不可，主管與管理員可，未有角色（多人版前）可', () => {
+  assert.equal(canRunRadar({ role: 'sales' }), false);
+  for (const role of ['admin', 'gm', 'vp']) assert.equal(canRunRadar({ role }), true);
+  assert.equal(canRunRadar({ email: 'x@y' }), true);
 });
