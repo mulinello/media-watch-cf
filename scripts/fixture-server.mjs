@@ -3,6 +3,7 @@
 import http from 'node:http';
 
 const now = new Date().toISOString();
+const today = new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 10);
 const ld = (o) => `<script type="application/ld+json">${JSON.stringify({ '@context': 'https://schema.org', '@type': 'NewsArticle', datePublished: now, ...o })}</script>`;
 const page = (head, body = '') => `<!doctype html><html><head><meta charset="utf-8">${head}</head><body>${body}${'x'.repeat(300000)}</body></html>`;
 const UUID = '0b6c0f4e-1a2b-4c3d-8e9f-0123456789ab';
@@ -36,6 +37,18 @@ const routes = {
 
   'www.wealth.com.tw/robots.txt': 'User-agent: *\nAllow: /\n',
   'www.wealth.com.tw/': `<a href="/articles/${UUID}">華南金控</a>`,
+  // 產業雷達：金管會列表頁（查詢字串區分文章）與經濟部 RSS
+  'www.fsc.gov.tw/robots.txt': 'User-agent: *\nDisallow:\n',
+  'www.fsc.gov.tw/ch/home.jsp?id=96&parentpath=0': `<ul><li><span>${today}</span><a href="home.jsp?id=96&amp;parentpath=0&amp;mcustomize=news_view.jsp&amp;dataserno=202612160002&amp;dtable=News">提醒防範不明App遠端盜轉</a></li>
+    <li><span>${today}</span><a href="home.jsp?id=96&amp;parentpath=0&amp;mcustomize=news_view.jsp&amp;dataserno=202612150003&amp;dtable=News">國銀總經理會議聚焦防詐與全齡金融</a></li></ul>`,
+  'www.fsc.gov.tw/ch/home.jsp?id=96&parentpath=0&mcustomize=news_view.jsp&dataserno=202612160002&dtable=News': `<html><body><h1>提醒防範不明App遠端盜轉</h1><p>金管會與數發部提醒民眾，不明App可能被用來遠端操控手機並盜轉存款，銀行將加強高風險交易提醒。玉山銀行等業者配合宣導。</p></body></html>`,
+  'www.fsc.gov.tw/ch/home.jsp?id=96&parentpath=0&mcustomize=news_view.jsp&dataserno=202612150003&dtable=News': `<html><body><h1>國銀總經理會議聚焦防詐與全齡金融</h1><p>金管會召開本國銀行總經理會議，討論防詐、全齡金融與友善服務，請銀行持續強化高齡客戶服務。</p></body></html>`,
+  'www.moea.gov.tw/robots.txt': 'User-agent: *\nDisallow:\n',
+  'www.moea.gov.tw/MNS/populace/news/NewsRSSdetail.aspx?Kind=1': `<rss><channel>
+    <item><title>經濟部決議下半年電價不調整</title><link>https://www.moea.gov.tw/MNS/populace/news/News.aspx?kind=1&amp;news_id=1</link><pubDate>${new Date().toUTCString()}</pubDate><description>電價費率審議會決議</description></item>
+    <item><title>部長出席植樹活動</title><link>https://www.moea.gov.tw/MNS/populace/news/News.aspx?kind=1&amp;news_id=2</link><pubDate>${new Date().toUTCString()}</pubDate><description>植樹節</description></item>
+  </channel></rss>`,
+  'www.moea.gov.tw/MNS/populace/news/News.aspx?kind=1&news_id=1': `<html><head><meta property="og:title" content="經濟部決議下半年電價不調整"></head><body><article><p>經濟部今日召開電價費率審議會，決議2026年下半年電價不調整，並將於12月30日公開成本資料，持續推動再生能源與儲能。</p></article></body></html>`,
   [`www.wealth.com.tw/articles/${UUID}`]: page(`<meta property="og:title" content="華南金控攜手新創打造永續金融"><meta property="og:description" content="永續轉型"><meta property="article:published_time" content="${now}">`),
 };
 
@@ -48,7 +61,8 @@ export function start(port = 8788) {
       res.writeHead(302, { location: 'https://www.businessweekly.com.tw/WebSite/Error404' });
       return res.end();
     }
-    const body = routes[key];
+    // 產業雷達的來源有些靠查詢字串區分文章（金管會），先找含查詢字串的路徑
+    const body = routes[decodeURIComponent(req.url.slice(1))] ?? routes[key];
     if (body == null) {
       res.writeHead(404);
       return res.end('not found');

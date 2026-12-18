@@ -4,6 +4,7 @@ import { spawn, execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import assert from 'node:assert/strict';
 import { start } from './fixture-server.mjs';
+import RADAR from '../config/radar.json' with { type: 'json' };
 
 const PORT = 8787;
 const TOKEN = 'e2e-' + 'x'.repeat(40);
@@ -16,6 +17,8 @@ fs.rmSync(persist, { recursive: true, force: true });
 // 改測「未設定 Access 時一律拒絕」），其餘與正式相同
 const cfg = fs.readFileSync('wrangler.jsonc', 'utf8')
   .replace(/,\s*"browser":\s*\{[^}]*\}/, '')
+  // 本機沒有 Workers AI；產業雷達會改用保底摘要
+  .replace(/,\s*(\/\/[^\n]*\s*)*"ai":\s*\{[^}]*\}/, '')
   .replace(/^\s*"ACCESS_(AUD|TEAM_DOMAIN)":.*$/gm, '')
   .replace(/,(\s*(\/\/[^\n]*\s*)*)\}/g, '$1}');
 if (/ACCESS_(AUD|TEAM_DOMAIN)"/.test(cfg)) throw new Error('e2e 設定沒有拿掉 Access 變數');
@@ -27,6 +30,11 @@ wr('d1', 'migrations', 'apply', 'media-watch', '--local');
 // 設定覆寫也一起測：縮短間隔與探測數量
 const override = { minIntervalMs: 50, sources: { cw: { probeMax: 3, firstRunBack: 3 }, bw: { indepProbeMax: 3 } } };
 wr('d1', 'execute', 'media-watch', '--local', '--command', `INSERT INTO state (key, value, updated_at) VALUES ('settings', '${JSON.stringify(override)}', 'now')`);
+
+// 產業雷達只開金管會與經濟部兩個假來源
+const radarOverride = { minIntervalMs: 50, sources: RADAR.sources.filter((x) => ['fsc', 'moea'].includes(x.id)).map((x) => ({ ...x, enabled: true })) };
+fs.writeFileSync('.wrangler/radar-override.sql', `INSERT INTO state (key, value, updated_at) VALUES ('radar:settings', '${JSON.stringify(radarOverride).replace(/'/g, "''")}', 'now');`);
+wr('d1', 'execute', 'media-watch', '--local', '--file', '.wrangler/radar-override.sql');
 
 const dev = spawn('npx', ['wrangler', 'dev', '-c', 'wrangler.e2e.jsonc', '--persist-to', persist, '--port', String(PORT), '--test-scheduled',
   '--var', 'DEV:1', '--var', 'DEV_FETCH_ORIGIN:http://127.0.0.1:8788', '--var', `ADMIN_TOKEN:${TOKEN}`], { env, stdio: ['ignore', 'pipe', 'pipe'], detached: true });
@@ -73,6 +81,32 @@ try {
   assert.equal(v('https://www.cw.com.tw/article/5143910'), 'sponsored');
   assert.equal(v('https://www.cw.com.tw/article/5143909'), 'suspect');
   assert.ok(data.hits.some((h) => h.source === 'wealth' && h.clients.includes('華南金')), '財訊靠客戶名命中');
+
+  // 2b. 產業雷達：排程 → 列表／RSS → 文章頁 → 規則判定＋保底摘要
+  await fetch(`${base}/__scheduled?cron=${encodeURIComponent('30 0 * * *')}`);
+  let radar = { items: [] };
+  for (let i = 0; i < 30 && radar.items.length < 3; i++) {
+    await sleep(1000);
+    radar = await (await get('/api/radar/items?days=7')).json();
+  }
+  const titles = radar.items.map((x) => x.title);
+  assert.equal(radar.items.length, 3, '雷達應收 3 則（植樹活動不相關）：' + titles.join('、'));
+  const fraud = radar.items.find((x) => x.title.includes('遠端盜轉'));
+  assert.equal(fraud.industry, '金融');
+  assert.deepEqual(fraud.clients, ['玉山銀行']);
+  assert.equal(fraud.verdict, '已確認');
+  assert.match(fraud.facts, /遠端操控/);
+  assert.equal(radar.items.find((x) => x.title.includes('電價')).industry, '能源');
+  const meta = await (await get('/api/radar/meta')).json();
+  assert.equal(meta.industries.length, 9);
+  assert.ok(meta.industries.find((x) => x.name === '金融').week >= 2);
+  assert.equal((await get('/api/radar/items?client=' + encodeURIComponent('玉山銀行'))).ok, true);
+  const radarOne = await (await get('/api/radar/item?id=' + encodeURIComponent(fraud.id))).json();
+  assert.equal(radarOne.excerpt, undefined, '單則 API 不回內文節錄');
+  const hitsBefore = hits.length;
+  await fetch(`${base}/__scheduled?cron=${encodeURIComponent('30 0 * * *')}`);
+  await sleep(4000);
+  assert.ok(!hits.slice(hitsBefore).some((h) => h.includes('dataserno')), '第二次不重抓已收錄的文章');
 
   // 3. 只讀 head：風傳媒文章頁 300 KB，實際讀取量要遠小於整頁
   const stormFetch = runs.find((r) => r.source === 'storm' && r.stage === 'fetch');
