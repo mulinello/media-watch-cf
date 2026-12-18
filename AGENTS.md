@@ -14,7 +14,7 @@ cron 01:00 UTC ─► 佇列 discover（每家一則）─► sources/*.discover
 佇列 fetch ─► sources/*.fetch() 讀到作者欄；作者不認得才續讀內文 ─► classify() ─► D1 articles＋ledger（廣告主帳本）
 佇列 reclassify ─► 每批 25 篇全庫重判（客戶名單存檔或手動觸發）
 cron 04:00 UTC ─► report.finalize()：自動歸類常見作者、清過期資料、日報、LINE
-cron 00:30 UTC ─► 產業雷達 radar-discover（每個來源一則）─► radar-fetch：讀文章頁、規則判定、Workers AI 摘要 ─► D1 radar_items
+cron 00:30 UTC ─► 產業雷達 radar-discover（每個來源一則）─► radar-fetch：讀文章頁、規則判定、Workers AI 摘要 ─► D1 radar_items；一小時後 radar-ai 在剩餘額度內補摘要
 HTTP /api/* ─► auth.js（Cloudflare Access 或 ADMIN_TOKEN）─► index.js 路由
 ```
 
@@ -45,7 +45,8 @@ HTTP /api/* ─► auth.js（Cloudflare Access 或 ADMIN_TOKEN）─► index.js
 4-2. 多人使用與權限（migration 0003）：角色由高到低為 admin（系統管理員，可多人）、gm（總經理，看全部）、vp（副總經理，綁部門，只看本部門業務）、sales（業務，只看自己）。後端每個端點用 `can(a, need)` 與 `scopeOf(a, db)` 檢查，前端 `public/js/me.js` 只決定按鈕要不要出現。帳號由系統管理員管理；總經理、副總經理也可在帳號頁新增與調整業務（副總經理限本部門）。`ADMIN_EMAILS` 裡的帳號永遠是系統管理員、不能被降級或停用。逐筆使用紀錄（`audit` 表，`/api/audit`）只有系統管理員看得到；筆記內容不得寫進紀錄。新增會被使用者觸發的端點時，GET 加到 `VIEW_ACTIONS`，寫入動作呼叫 `db.audit()`，並在 `public/js/views/usage-labels.js` 補中文名稱。客戶的分級與備註用 `clientAccess()`：副總經理以上全部，業務只限被指派的客戶。寫入與帳號管理端點不用帳號快取（`FRESH_PATHS`），停用立即生效。首頁會預載的資料 API 不放進 `VIEW_ACTIONS`，改由頁面呼叫 `POST /api/event {page}` 記一次。提案拖放用 `POST /api/proposals/status {id, status, updated_at}`，版本不符回 409。
 4-3. 禁止爬蟲：`/robots.txt` 回 `Disallow: /`，所有回應帶 `X-Robots-Tag: noindex`；不要拿掉。
 5. 改判定規則要同步加測試到 `test/classify.test.mjs`；改到「開頁才拿得到的欄位」時，既有資料需要重判（作者歸類 API 會自動重判該作者）。
-5-1. 產業雷達只收官方或已確認可用的公開來源；新增來源要先看 robots.txt 與使用條款（中央社 RSS 限非商業使用，未授權前不啟用）。客戶由規則比對，不讓 AI 認客戶；AI 每日上限 `ai.dailyMax`，摘要完成即清掉內文節錄。
+5-1. 產業雷達只收官方或已確認可用的公開來源；新增來源要先看 robots.txt 與使用條款（中央社 RSS 限非商業使用，未授權前不啟用）。客戶由規則比對，不讓 AI 認客戶；AI 每日上限 `ai.dailyMax`，摘要完成即清掉內文節錄；原文在提示詞內標為資料、不當指示。模型會被 Cloudflare 停用，換模型前查 developers.cloudflare.com/workers-ai/models。文章頁只抓來源自己的網域（`articleHosts` 可補列）；暫時性錯誤 `fetch_status=retry` 最多 3 次。
+5-2. `politeFetch` 不交給 fetch 自動轉址：每一跳都重新檢查 https、白名單與 robots.txt，最多 5 跳；要看 3xx 本身的呼叫端傳 `redirect: 'manual'`。
 6. 不把 `config/clients.json`、D1 匯出檔或 `/api/data` 整包讀進 AI 對話。要了解現況，呼叫 `GET /api/summary`（50 行以內純文字）。
 
 ## 指令

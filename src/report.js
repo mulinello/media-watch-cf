@@ -56,6 +56,8 @@ export function healthIssues(runs, settings, blocked = [], { day = today(), now 
     const items = f.reduce((a, r) => a + (r.stats.items || 0), 0);
     const errors = f.reduce((a, r) => a + (r.stats.errors || 0), 0);
     if (items >= 10 && errors / items > 0.3) out.push(`${s.name}今天 ${errors}／${items} 篇抓取失敗`);
+    const redirects = [...new Set(todays.flatMap((r) => r.stats.redirectBlocked || []))];
+    if (redirects.length) out.push(`${s.name}有 ${redirects.length} 個轉址被白名單擋下，若是合法跨站轉址請補白名單：${redirects.slice(0, 3).join('；')}`);
     const days = new Set(mine.map((r) => r.day));
     const kept = mine.filter((r) => r.stage === 'fetch').reduce((a, r) => a + (r.stats.kept || 0), 0);
     if (days.size >= 3 && kept === 0) out.push(`${s.name}連續 ${days.size} 天沒有收錄任何文章`);

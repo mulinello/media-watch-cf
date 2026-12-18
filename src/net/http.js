@@ -1,7 +1,7 @@
 // 對外抓取：只連白名單網域、遵守 robots.txt、同站間隔、讀到需要的欄位就斷線。
 // 被擋（403／429／挑戰頁）一律停手，不重試、不偽裝。
 import { isChallenge } from '../core/parse.js';
-import { robotsAllows } from './robots.js';
+import { robotsAllows, robotsState } from './robots.js';
 
 const lastHit = new Map(); // host -> 上次請求時間（同一個 isolate 內有效）
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -17,17 +17,61 @@ export class Blocked extends Error {
 /**
  * @param {object} rt  執行環境：{ env, settings, stats, db }
  * @param {string} url
- * @param {object} o   { stopAt: RegExp, maxBytes, redirect, conditional: stateKey, ua, accept }
+ * @param {object} o   { stopAt: RegExp, maxBytes, redirect: 'manual' 時不跟轉址, conditional: stateKey, ua, accept }
  * @returns {Promise<{status:number, text:string, url:string, notModified?:boolean, redirected?:string}>}
  */
-export async function politeFetch(rt, url, o = {}) {
-  const { settings } = rt;
+const MAX_HOPS = 5;
+
+/**
+ * 協定與網域檢查；轉址的每一跳都要過。
+ * hosts：這次請求限定的網域（例如產業雷達某來源的文章網域），不給就用全域白名單。
+ * 只接受 https、預設 443、不帶帳密。
+ */
+export function assertAllowed(settings, url, hosts) {
   const u = new URL(url);
   if (u.protocol !== 'https:') throw new Error(`只允許 https：${url}`);
-  if (!settings.allowedHosts.includes(u.hostname)) throw new Error(`網域不在白名單：${u.hostname}`);
+  if (u.port && u.port !== '443') throw new Error(`只允許 443 埠：${url}`);
+  if (u.username || u.password) throw new Error(`網址不可帶帳密：${u.hostname}`);
+  const host = u.hostname.toLowerCase();
+  const allow = (hosts || settings.allowedHosts).map((h) => h.toLowerCase());
+  if (!allow.includes(host) || !settings.allowedHosts.some((h) => h.toLowerCase() === host)) throw new Error(`網域不在白名單：${host}`);
+  return u;
+}
+
+/**
+ * 轉址不交給 fetch 自動跟：每一跳都重新檢查 https、白名單（含 o.hosts 限定）與 robots.txt，最多 5 跳。
+ * o.redirect：'manual' 直接把 3xx 交回呼叫端（與 fetch 相同）；'error' 遇到 3xx 丟錯；其他（預設）逐跳跟。
+ * 回傳的 url 一律是呼叫端給的原網址；有轉址時另附 finalUrl。
+ */
+export async function politeFetch(rt, url, o = {}) {
+  if (o.redirect === 'manual') return fetchOnce(rt, url, o);
+  let cur = url;
+  for (let hop = 0; hop <= MAX_HOPS; hop++) {
+    const r = await fetchOnce(rt, cur, o);
+    if (r.redirected === undefined) return hop ? { ...r, url, finalUrl: cur } : r;
+    if (o.redirect === 'error') throw new Error(`不接受轉址：${url}`);
+    if (!r.redirected) return { status: r.status, text: '', url };
+    const next = new URL(r.redirected, cur).toString();
+    try {
+      assertAllowed(rt.settings, next, o.hosts);
+    } catch (e) {
+      // 記進執行紀錄，健康檢查會列出原網址與轉址目標，合法的跨站轉址可據此補白名單
+      const list = (rt.stats.redirectBlocked ||= []);
+      if (list.length < 5) list.push(`${url} → ${next}`);
+      throw e;
+    }
+    cur = next;
+  }
+  throw new Error(`轉址超過 ${MAX_HOPS} 次：${url}`);
+}
+
+async function fetchOnce(rt, url, o) {
+  const { settings } = rt;
+  const u = assertAllowed(settings, url, o.hosts);
   if (!o.skipRobots && !(await robotsAllows(rt, u))) {
     rt.stats.robotsSkipped = (rt.stats.robotsSkipped || 0) + 1;
-    return { status: 0, text: '', url, robots: true };
+    // robotsUnknown：暫時取不到 robots.txt（網路錯誤、5xx），不是網站明確禁止
+    return { status: 0, text: '', url, robots: true, robotsUnknown: robotsState(u) === 'unknown' };
   }
   // 同站間隔：預設 1 秒，加 0～300 ms 抖動，避免整齊的機器節奏
   const gap = (settings.minIntervalMs ?? 1000) + Math.floor(Math.random() * 300);
@@ -50,7 +94,7 @@ export async function politeFetch(rt, url, o = {}) {
   const timer = setTimeout(() => ac.abort(), settings.timeoutMs || 20000);
   const target = rt.rewrite ? rt.rewrite(url) : url;
   try {
-    const res = await fetch(target, { headers, redirect: o.redirect || 'follow', signal: ac.signal });
+    const res = await fetch(target, { headers, redirect: 'manual', signal: ac.signal });
     rt.stats.requests = (rt.stats.requests || 0) + 1;
     if (res.status === 304) return { status: 304, text: '', url, notModified: true };
     if (res.status >= 300 && res.status < 400) {
