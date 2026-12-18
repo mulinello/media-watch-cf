@@ -1,4 +1,4 @@
-/* 設計 token 單一來源。色票沿用遠見簡報規範（中性色＋遠見綠），其他檔案只能引用變數，不得硬寫色值。 */
+/* 設計 token 單一來源。2026-12-18 改黑橘：墨黑為底、橘為操作強調，綠只表示完成與正常。其他檔案只能引用變數，不得硬寫色值。 */
 :root {
   --c-bg: #F7F7F4;
   --c-surface: #FFFFFF;
@@ -7,9 +7,11 @@
   --c-muted: #6B716B;      /* 次要文字 */
   --c-line: #D5D8D2;       /* 分隔線 */
   --c-line-strong: #9AA097;
-  --c-accent: #087A3C;     /* 淺底強調：對白底 5.6:1，可當文字 */
-  --c-accent-tint: #E1F0E4;
-  --c-bright: #86F23C;     /* 只用在深色底與焦點環外圈，不當淺底文字 */
+  --c-accent: #C2410C;     /* 淺底強調（連結、選取、主要操作）：對白底 5.2:1，可當文字；不用在判定標籤與資料 */
+  --c-accent-tint: #FFF1E6;
+  --c-bright: #F97316;     /* 只用在深色頂欄：對墨黑 6.4:1，不當淺底文字 */
+  --c-ok: #087A3C;         /* 完成、正常狀態：對白底 5.6:1 */
+  --c-ok-tint: #E1F0E4;
   --c-on-ink: #FFFFFF;
 
   /* 判定狀態：文字一定搭配色條，不單靠顏色辨識 */
@@ -17,8 +19,8 @@
   --c-sponsored-tint: #FCE9E7;
   --c-exec: #1D4E89;
   --c-exec-tint: #E5EDF7;
-  --c-suspect: #8A5A00;
-  --c-suspect-tint: #FBF1DC;
+  --c-suspect: #6941C6;    /* 紫，避開橘色強調：對白底 6.6:1 */
+  --c-suspect-tint: #F1ECFA;
   --c-editorial: #6B716B;
   --c-editorial-tint: #EEEFEC;
   --c-danger: #B42318;
