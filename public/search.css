@@ -25,6 +25,24 @@
 .search-line { margin: 0 0 var(--sp-1); color: var(--c-text); }
 .search-line .label { display: inline-block; min-width: 64px; }
 
+/* 結果概覽：三張小圖 */
+.search-overview { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--sp-4); margin-bottom: var(--sp-4); }
+.search-tile { background: var(--c-surface); border-top: 2px solid var(--c-ink); padding: var(--sp-3) var(--sp-4); min-width: 0; }
+.search-tile h3 { margin: 0 0 var(--sp-2); font-weight: 700; }
+.search-big { margin: 0 0 var(--sp-2); font-size: var(--text-num); line-height: 1.1; color: var(--c-ink); font-weight: 700; }
+.search-stack { display: flex; gap: 2px; height: 10px; margin-bottom: var(--sp-2); }
+.search-stack i { display: block; height: 100%; min-width: 2px; }
+.search-legend { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--sp-1) var(--sp-3); font-size: var(--text-label); color: var(--c-text); }
+.search-legend li { display: inline-flex; align-items: center; gap: var(--sp-1); }
+.search-legend b { font-weight: 700; color: var(--c-ink); }
+.search-tile .barlist li { grid-template-columns: minmax(0, 5em) minmax(0, 1fr) 2.5em; padding: 2px 0; border: 0; }
+.search-cols { display: flex; align-items: flex-end; gap: 2px; height: 64px; border-bottom: 1px solid var(--c-line); }
+.search-cols span { flex: 1; height: 100%; display: flex; align-items: flex-end; }
+.search-cols i { display: block; width: 100%; background: var(--c-accent); border-radius: 2px 2px 0 0; }
+.search-ov-more { display: none; margin-top: var(--sp-2); }
+.search-cols-axis { display: flex; justify-content: space-between; margin-top: 2px; }
+@media (max-width: 1179px) { .search-overview { gap: var(--sp-3); } }
+
 /* 手機：篩選按鈕排成等寬格、不靠換行碎裂；結果改卡片，判定與動作同一行、標題在下，展開內容接在同一張卡內 */
 @media (max-width: 767px) {
   .search-page .seg { display: grid; width: 100%; }
@@ -52,4 +70,7 @@
   .search-table .icon-btn { width: 44px; height: 44px; }
   .search-line .label { min-width: 0; margin-right: var(--sp-1); }
   .search-form .filters > * { flex: 1 1 100%; }
+  .search-overview { grid-template-columns: 1fr; gap: var(--sp-2); }
+  .search-ov-more { display: inline-flex; }
+  .search-overview:not(.open) .search-tile-extra { display: none; }
 }

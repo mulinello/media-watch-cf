@@ -3,6 +3,7 @@
 // 條件寫進網址 #search/<查詢字串>，可直接分享給同事。沿用 app.css 既有元件，新樣式在 /search.css（class 一律 search- 前綴）。
 import { el, td, table, tag, safeUrl, fmtDate, icon, empty, LABEL } from '../dom.js';
 import { api } from '../api.js';
+import { barList } from '../charts.js';
 
 const DEFAULT_VERDICTS = ['sponsored', 'exec', 'suspect'];
 const RANGES = [
@@ -11,6 +12,7 @@ const RANGES = [
   ['365', '一年'],
   ['', '全部'],
 ];
+const VERDICT_COLOR = { sponsored: 'var(--c-sponsored)', exec: 'var(--c-exec)', suspect: 'var(--c-suspect)', editorial: 'var(--c-editorial)' };
 const twDay = (back = 0) => new Date(Date.now() + 8 * 3600e3 - back * 86400e3).toISOString().slice(0, 10);
 
 // 展開鈕的上下箭頭：inline SVG、兩個圖層切換（不換字，按鈕不會跳）
@@ -218,7 +220,8 @@ export default async function search(ctx = {}) {
 
   function drawResults(r) {
     const pages = Math.max(1, Math.ceil(r.total / r.size));
-    status.textContent = `共 ${r.total} 篇${pages > 1 ? `，第 ${r.page}／${pages} 頁` : ''}`;
+    // 有結果概覽時篇數已在圖上，這裡只留頁數
+    status.textContent = r.facets && r.total ? (pages > 1 ? `第 ${r.page}／${pages} 頁` : '') : `共 ${r.total} 篇${pages > 1 ? `，第 ${r.page}／${pages} 頁` : ''}`;
     csv.href = `/api/search.csv?${toParams({ ...s, page: 1 }, true)}`;
     csv.hidden = !r.total;
     const notice = r.indexing ? el('p', { class: 'notice' }, `全文索引建立中（${r.indexing.done}／${r.indexing.total} 篇），完成前關鍵字只找得到新收錄的文章。`) : null;
@@ -237,7 +240,47 @@ export default async function search(ctx = {}) {
             el('button', { type: 'button', class: 'btn', disabled: s.page >= pages ? true : null, onclick: () => (s.page++, run(), title.scrollIntoView()) }, '下一頁')
           )
         : null;
-    results.replaceChildren(...[notice, table(['判定', '文章', ''], rows, 'search-table'), pager].filter(Boolean));
+    results.replaceChildren(...[notice, overview(r), table(['判定', '文章', ''], rows, 'search-table'), pager].filter(Boolean));
+  }
+
+  // 結果概覽：有關鍵字或指定企業時才有分面資料。判定比例、各媒體篇數、月份分布三張小圖
+  function overview(r) {
+    const f = r.facets;
+    if (!f || !r.total) return null;
+    const rows = f.sourceVerdict.filter((x) => (!s.source.length || s.source.includes(x.source)) && (!s.verdict.length || s.verdict.includes(x.verdict)));
+    const byV = {};
+    const byS = {};
+    for (const x of rows) (byV[x.verdict] = (byV[x.verdict] || 0) + x.n), (byS[x.source] = (byS[x.source] || 0) + x.n);
+    const sum = Object.values(byV).reduce((a, b) => a + b, 0) || 1;
+    const vKeys = Object.keys(LABEL).filter((k) => byV[k]);
+    const stack = el('div', { class: 'search-stack', role: 'img', 'aria-label': vKeys.map((k) => `${LABEL[k]} ${byV[k]} 篇`).join('，') }, ...vKeys.map((k) => el('i', { style: `width:${(byV[k] / sum) * 100}%;background:${VERDICT_COLOR[k]}` })));
+    const vLegend = el('ul', { class: 'search-legend' }, ...vKeys.map((k) => el('li', {}, el('i', { class: 'sw', style: `background:${VERDICT_COLOR[k]}` }), LABEL[k], el('b', { class: 'num' }, String(byV[k])))));
+    const media = Object.entries(byS)
+      .sort((a, b) => b[1] - a[1])
+      .map(([k, v]) => ({ label: names[k] || k, value: v }));
+    const months = f.months || [];
+    const top = Math.max(1, ...months.map((m) => m.n));
+    const cols = el(
+      'div',
+      { class: 'search-cols', role: 'img', 'aria-label': months.map((m) => `${m.month} ${m.n} 篇`).join('，') },
+      ...months.map((m) => el('span', { title: `${m.month}：${m.n} 篇` }, el('i', { style: `height:${Math.max(4, (m.n / top) * 100)}%` })))
+    );
+    const span = months.length ? el('div', { class: 'search-cols-axis label' }, el('span', {}, months[0].month), el('span', {}, months[months.length - 1].month)) : null;
+    const tile = (cls, h, ...kids) => el('section', { class: `search-tile ${cls}` }, el('h3', { class: 'label' }, h), ...kids);
+    // 手機只先顯示第一張，另兩張按「看分布」才展開
+    const box = el('div', { class: 'search-overview' });
+    const more = el('button', { type: 'button', class: 'search-link search-ov-more', 'aria-expanded': 'false' }, '看各媒體與月份分布');
+    more.addEventListener('click', () => {
+      const open = box.classList.toggle('open');
+      more.setAttribute('aria-expanded', String(open));
+      more.textContent = open ? '收合分布圖' : '看各媒體與月份分布';
+    });
+    box.append(
+      tile('', '符合條件', el('p', { class: 'search-big num' }, String(r.total), el('span', { class: 'label' }, ' 篇')), stack, vLegend, more),
+      tile('search-tile-extra', '各媒體', barList(media)),
+      tile('search-tile-extra', '月份分布', months.length ? [cols, span] : el('p', { class: 'label' }, '—'))
+    );
+    return box;
   }
 
   function star(h) {

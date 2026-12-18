@@ -148,6 +148,7 @@ test('D1：兩字詞、排除、單字、篩選疊加', async () => {
   assert.equal((await find(db, `from=${day(10).slice(0, 10)}`, '')).total, 2, '日期區間');
   const f = await find(db, '', '全聯');
   assert.ok(f.facets.sourceVerdict.length, '有關鍵字時回分面');
+  assert.deepEqual(f.facets.months.map((m) => m.n), [1], '月份分布');
 });
 
 test('D1：重判內容沒變不重寫索引；人工更正後重判沿用並可依廣告主找到', async () => {

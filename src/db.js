@@ -342,11 +342,13 @@ export class DB {
     if (facets) {
       // 分面不套媒體、判定、產業三個條件，讓使用者看得到切換後會有幾篇
       const base = buildWhere({ ...f, sources: [], verdicts: [], industries: [] }, q);
-      const [sv, ind] = await Promise.all([
+      const [sv, ind, mon] = await Promise.all([
         this.d1.prepare(`SELECT a.source, a.verdict, COUNT(*) AS n FROM articles a WHERE ${base.sql} GROUP BY a.source, a.verdict`).bind(...base.args).all(),
         this.d1.prepare(`SELECT j.value AS industry, COUNT(*) AS n FROM articles a, json_each(a.industries) j WHERE ${base.sql} GROUP BY j.value ORDER BY n DESC LIMIT 30`).bind(...base.args).all(),
+        // 月份分布（套用全部條件），給結果概覽的趨勢圖
+        this.d1.prepare(`SELECT substr(COALESCE(a.date, a.first_seen), 1, 7) AS month, COUNT(*) AS n FROM articles a WHERE ${w.sql} GROUP BY month ORDER BY month DESC LIMIT 24`).bind(...w.args).all(),
       ]);
-      facetOut = { sourceVerdict: sv.results, industries: ind.results };
+      facetOut = { sourceVerdict: sv.results, industries: ind.results, months: mon.results.reverse() };
     }
     const ids = results.map((r) => r.id);
     const adv = new Map();
