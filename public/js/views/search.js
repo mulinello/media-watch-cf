@@ -100,7 +100,7 @@ export default async function search(ctx = {}) {
 
   const title = el('h2', {}, '搜尋競媒廣編');
   const qInput = el('input', { type: 'search', class: 'search-q', value: s.q, placeholder: '關鍵字，例：全聯 永續、國泰 OR 富邦、台電 -核電', 'aria-label': '搜尋關鍵字' });
-  const help = el('p', { class: 'label search-help' }, '空白分隔表示都要有；OR 表示其一；詞前加 - 排除；"引號" 內為完整片語。搜尋範圍：標題、摘要、作者、廣告主、客戶、產業。');
+  const help = el('p', { class: 'label search-help', hidden: true }, '空白分隔表示都要有；OR 表示其一；詞前加 - 排除；"引號" 內為完整片語。搜尋範圍：標題、摘要、作者、廣告主、客戶、產業。');
   const mediaSeg = el('div', { class: 'seg', role: 'group', 'aria-label': '媒體（可複選）' });
   const verdictSeg = el('div', { class: 'seg', role: 'group', 'aria-label': '判定（可複選）' });
   const rangeSeg = el('div', { class: 'seg', role: 'group', 'aria-label': '期間' });
@@ -118,7 +118,25 @@ export default async function search(ctx = {}) {
   const fCorr = el('label', { class: 'search-check' }, el('input', { type: 'checkbox', checked: s.corrected ? true : null }), '只看人工更正');
   const fSort = el('select', { 'aria-label': '排序' }, opt('date', '日期新到舊', s.sort), opt('score', '判定分數高到低', s.sort));
   const clear = el('button', { type: 'button', class: 'btn' }, '清除條件');
-  const status = el('p', { class: 'label', role: 'status' });
+  const status = el('span', { class: 'label', role: 'status' });
+  const csv = el('a', { class: 'search-link', download: '' }, icon('download'), '匯出 CSV');
+  const helpBtn = el('button', { type: 'button', class: 'search-link', 'aria-expanded': 'false' }, '搜尋語法');
+  helpBtn.addEventListener('click', () => {
+    help.hidden = !help.hidden;
+    helpBtn.setAttribute('aria-expanded', String(!help.hidden));
+  });
+  // 次要篩選收在「更多篩選」，有設定時按鈕上顯示幾項
+  const more = el('div', { class: 'search-more' });
+  const moreBtn = el('button', { type: 'button', class: 'btn', 'aria-expanded': 'false' });
+  const hiddenCount = () => [s.source.length, s.industry, s.advertiser, s.client, s.author, s.corrected, s.sort !== 'date'].filter(Boolean).length;
+  let moreOpen = hiddenCount() > 0;
+  const syncMore = () => {
+    more.hidden = !moreOpen;
+    moreBtn.setAttribute('aria-expanded', String(moreOpen));
+    const n = hiddenCount();
+    moreBtn.textContent = `${moreOpen ? '收合篩選' : '更多篩選'}${n ? `（${n}）` : ''}`;
+  };
+  moreBtn.addEventListener('click', () => ((moreOpen = !moreOpen), syncMore()));
   const results = el('div', { 'aria-live': 'polite' });
   let timer = null;
   let seq = 0;
@@ -152,6 +170,7 @@ export default async function search(ctx = {}) {
           ]
         : [])
     );
+    syncMore();
   }
 
   const push = () => {
@@ -181,16 +200,15 @@ export default async function search(ctx = {}) {
 
   function drawResults(r) {
     const pages = Math.max(1, Math.ceil(r.total / r.size));
-    status.textContent = `共 ${r.total} 篇${r.terms.length ? `，關鍵字：${r.terms.join('、')}` : ''}${pages > 1 ? `（第 ${r.page}／${pages} 頁）` : ''}`;
-    const notice = r.indexing
-      ? el('p', { class: 'notice' }, `全文索引建立中（${r.indexing.done}／${r.indexing.total} 篇），完成前關鍵字搜尋只找得到新收錄的文章；篩選條件不受影響。`)
-      : null;
+    status.textContent = `共 ${r.total} 篇${pages > 1 ? `，第 ${r.page}／${pages} 頁` : ''}`;
+    csv.href = `/api/search.csv?${toParams({ ...s, page: 1 }, true)}`;
+    csv.hidden = !r.total;
+    const notice = r.indexing ? el('p', { class: 'notice' }, `全文索引建立中（${r.indexing.done}／${r.indexing.total} 篇），完成前關鍵字只找得到新收錄的文章。`) : null;
     if (!r.items.length) {
       results.replaceChildren(...[notice, empty('沒有符合條件的文章', '放寬判定或期間、減少關鍵字，或改用企業的其他稱呼（例：國泰世華、國泰金）。')].filter(Boolean));
       return;
     }
     const rows = r.items.flatMap((h) => row(h, r.terms));
-    const csv = el('a', { class: 'btn', href: `/api/search.csv?${toParams({ ...s, page: 1 }, true)}`, download: '' }, icon('download'), '匯出 CSV（最多 2000 篇）');
     const pager =
       pages > 1
         ? el(
@@ -198,12 +216,10 @@ export default async function search(ctx = {}) {
             { class: 'filters more' },
             el('button', { type: 'button', class: 'btn', disabled: s.page <= 1 ? true : null, onclick: () => (s.page--, run(), title.scrollIntoView()) }, '上一頁'),
             el('span', { class: 'num' }, `${s.page} / ${pages}`),
-            el('button', { type: 'button', class: 'btn', disabled: s.page >= pages ? true : null, onclick: () => (s.page++, run(), title.scrollIntoView()) }, '下一頁'),
-            el('span', { class: 'spacer' }),
-            csv
+            el('button', { type: 'button', class: 'btn', disabled: s.page >= pages ? true : null, onclick: () => (s.page++, run(), title.scrollIntoView()) }, '下一頁')
           )
-        : el('div', { class: 'filters more' }, el('span', { class: 'spacer' }), csv);
-    results.replaceChildren(...[notice, table(['判定', '標題與判定依據', '媒體', '作者', '日期', '廣告主／產業／客戶', ''], rows), pager].filter(Boolean));
+        : null;
+    results.replaceChildren(...[notice, table(['判定', '文章', ''], rows, 'search-table'), pager].filter(Boolean));
   }
 
   function star(h) {
@@ -231,44 +247,55 @@ export default async function search(ctx = {}) {
     return el('button', { type: 'button', class: 'btn', onclick: () => openProposal({ title: h.title, client, industry: h.industries?.[0] || '', sources: [{ title: h.title, url: h.url, articleId: h.id }] }) }, '加入提案');
   }
 
+  // 一列只放判定、標題、媒體日期與廣告主；摘要、判定依據、作者、產業客戶、更正與提案收在「展開」
   function row(h, terms) {
-    const adv = h.advertisers || [];
-    const who = [
-      adv.length ? el('span', { class: 'search-who' }, el('span', { class: 'label' }, '廣告主 '), adv.map((a) => a.name).join('、')) : null,
-      h.industries?.length ? el('span', { class: 'search-who' }, el('span', { class: 'label' }, '產業 '), h.industries.join('、')) : null,
-      h.clients?.length
-        ? el('span', { class: 'search-who' }, el('span', { class: 'label' }, '客戶 '), ...h.clients.flatMap((c, i) => [i ? '、' : null, el('a', { href: `#clients/${encodeURIComponent(c)}` }, c)]))
-        : null,
-    ].filter(Boolean);
-    const reasons = h.reasons || [];
-    const editBtn = el('button', { type: 'button', class: 'btn search-edit', 'aria-expanded': 'false' }, '更正');
+    const adv = (h.advertisers || []).map((a) => a.name);
+    const openBtn = el('button', { type: 'button', class: 'icon-btn search-toggle', 'aria-expanded': 'false', 'aria-label': `展開：${h.title}` }, '▾');
     const tr = el(
       'tr',
       {},
-      td('判定', [tag(h.verdict), h.override ? el('span', { class: 'search-manual' }, '人工') : null], 'nowrap'),
+      td(null, [tag(h.verdict), h.override ? el('span', { class: 'search-manual' }, '人工') : null], 'nowrap'),
       td(
-        '標題',
+        null,
         [
           el('a', { href: safeUrl(h.url), target: '_blank', rel: 'noopener noreferrer' }, ...highlight(h.title, terms)),
-          h.summary ? el('span', { class: 'why search-summary' }, ...highlight(h.summary, terms)) : null,
-          reasons.length ? el('span', { class: 'why' }, '判定依據：', reasons.join('；')) : null,
+          el('span', { class: 'why' }, [names[h.source] || h.source, fmtDate(h.date), adv.length ? `廣告主 ${adv.join('、')}` : null].filter(Boolean).join('・')),
         ],
         'title'
       ),
-      td('媒體', names[h.source] || h.source, 'nowrap'),
-      td('作者', h.author ? highlight(h.author, terms) : '—'),
-      td('日期', el('span', { class: 'num' }, fmtDate(h.date)), 'nowrap'),
-      td(who.length ? null : '廣告主', who.length ? who : '—'),
-      td(null, [star(h), editBtn, proposalBtn(h)], 'actions')
+      td(null, [star(h), openBtn], 'actions')
     );
     const detail = el('tr', { class: 'detail', hidden: true });
-    editBtn.addEventListener('click', () => {
+    openBtn.addEventListener('click', () => {
       const open = detail.hidden;
       detail.hidden = !open;
-      editBtn.setAttribute('aria-expanded', String(open));
-      if (open) detail.replaceChildren(el('td', { colspan: '7' }, overrideForm(h, () => run())));
+      openBtn.setAttribute('aria-expanded', String(open));
+      openBtn.textContent = open ? '▴' : '▾';
+      if (open && !detail.firstChild) detail.append(el('td', { colspan: '3' }, details(h, terms)));
     });
     return [tr, detail];
+  }
+
+  function details(h, terms) {
+    const line = (k, v) => (v == null || v === '' || (Array.isArray(v) && !v.length) ? null : el('p', { class: 'search-line' }, el('span', { class: 'label' }, k), ' ', v));
+    const clientLinks = (h.clients || []).flatMap((c, i) => [i ? '、' : null, el('a', { href: `#clients/${encodeURIComponent(c)}` }, c)]).filter(Boolean);
+    const formBox = el('div');
+    const fix = el('button', { type: 'button', class: 'btn' }, '更正判定');
+    fix.addEventListener('click', () => {
+      fix.hidden = true;
+      formBox.replaceChildren(overrideForm(h, () => run()));
+    });
+    return el(
+      'div',
+      { class: 'search-detail' },
+      h.summary ? el('p', { class: 'search-line' }, ...highlight(h.summary, terms)) : null,
+      line('判定依據', (h.reasons || []).join('；')),
+      line('作者', h.author ? highlight(h.author, terms) : null),
+      line('產業', (h.industries || []).join('、')),
+      line('提及客戶', clientLinks),
+      el('div', { class: 'filters' }, fix, proposalBtn(h)),
+      formBox
+    );
   }
 
   // 事件
@@ -293,17 +320,20 @@ export default async function search(ctx = {}) {
 
   drawControls(null);
   run();
+  more.append(
+    el('div', { class: 'filters' }, el('span', { class: 'label search-k' }, '媒體'), mediaSeg),
+    el('div', { class: 'filters' }, el('span', { class: 'label search-k' }, '條件'), fInd, fAdv, fClient, fAuthor, fCorr, fSort, el('span', { class: 'spacer' }), clear)
+  );
+  syncMore();
   return el(
     'div',
     { class: 'search-page' },
     title,
-    el('div', { class: 'filters' }, qInput),
+    el('div', { class: 'filters' }, qInput, helpBtn),
     help,
-    el('div', { class: 'filters' }, el('span', { class: 'label search-k' }, '媒體'), mediaSeg),
-    el('div', { class: 'filters' }, el('span', { class: 'label search-k' }, '判定'), verdictSeg),
-    el('div', { class: 'filters' }, el('span', { class: 'label search-k' }, '期間'), rangeSeg, dates),
-    el('div', { class: 'filters' }, el('span', { class: 'label search-k' }, '條件'), fInd, fAdv, fClient, fAuthor, fCorr, fSort, el('span', { class: 'spacer' }), clear),
-    status,
+    el('div', { class: 'filters' }, verdictSeg, rangeSeg, dates, el('span', { class: 'spacer' }), moreBtn),
+    more,
+    el('div', { class: 'filters search-status' }, status, el('span', { class: 'spacer' }), csv),
     results
   );
 }
