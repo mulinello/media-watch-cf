@@ -121,7 +121,8 @@ async function loadDetail(name, box, users, refresh) {
     );
     return;
   }
-  const tierSel = can('sales') ? select(c.meta?.tier || 'review', Object.entries(TIER), { 'aria-label': '分級' }) : null;
+  // canEdit 由後端依指派決定；舊版後端沒有這個欄位時沿用角色判斷
+  const tierSel = (c.canEdit ?? can('sales')) ? select(c.meta?.tier || 'review', Object.entries(TIER), { 'aria-label': '分級' }) : null;
   tierSel?.addEventListener('change', async () => {
     try {
       await api('/api/client-meta', { name, tier: tierSel.value, industry: c.industry });

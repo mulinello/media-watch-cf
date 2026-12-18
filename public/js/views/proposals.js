@@ -10,6 +10,8 @@ let state = { status: 'open', q: '', industry: '', view: 'board' };
 const BOARD = ['idea', 'researching', 'pitched', 'won', 'lost', 'dropped'];
 
 export default async function proposals({ go }) {
+  // 使用紀錄：真的打開提案頁才記一次瀏覽（首頁預載不算）；端點還沒上線時略過
+  api('/api/event', { page: 'proposals' }).catch(() => {});
   const [list, users] = await Promise.all([api('/api/proposals'), api('/api/assignments').then((a) => a.users || [], (e) => (e instanceof ApiError && e.status !== 404 ? Promise.reject(e) : []))]);
   const who = (email) => (email === me.user ? '我' : users.find((u) => u.email === email)?.name || email);
   clientDatalist([...new Set(list.map((p) => p.client).filter(Boolean))]);
