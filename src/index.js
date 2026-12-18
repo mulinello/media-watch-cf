@@ -9,6 +9,9 @@ import { buildDashboard, dashRange, timelineCampaigns } from './core/dashboard.j
 import { finalize, summary, overview } from './report.js';
 import SETTINGS from '../config/settings.json' with { type: 'json' };
 import { validateClients, clean } from './validate.js';
+import { parseQuery, parseFilters } from './core/search.js';
+import { splitAdvertisers, VERDICT_LABEL } from './core/overrides.js';
+import { reclassifyIds } from './pipeline.js';
 
 const SEC = {
   'x-content-type-options': 'nosniff',
@@ -166,6 +169,80 @@ async function api(req, env, url) {
   return json({ error: 'not found' }, 404);
 }
 
+// ---------- 精準搜尋與人工更正 ----------
+const VERDICTS = ['sponsored', 'exec', 'suspect', 'editorial'];
+// 角色由多人使用版加入（src/auth.js 的 can）；角色未上線前，登入者都可以更正，並記下是誰改的
+const mayCorrect = (a) => !a.role || ['admin', 'gm', 'vp', 'sales'].includes(a.role);
+
+/** 索引尚未建立（剛部署）時自動排一次全庫重判補齊；回傳目前進度給前端顯示 */
+async function searchIndexStatus(env, db) {
+  if (await db.getState('search:ready')) return null;
+  let st = await db.getState('reclassify');
+  const stale = !st || st.status !== 'running' || Date.now() - Date.parse(st.updatedAt) > 15 * 60e3;
+  if (stale) st = await startReclassify(env, '建立全文索引');
+  return { done: st.done || 0, total: st.total || 0 };
+}
+
+async function searchApi(req, env, url, a) {
+  const p = url.pathname;
+  const m = req.method;
+  if (!['/api/search', '/api/search.csv', '/api/override', '/api/overrides'].includes(p)) return null;
+  const db = new DB(env.DB);
+  const names = Object.fromEntries(SOURCE_IDS.map((s) => [s, SETTINGS.sources[s].name]));
+
+  if (p === '/api/search' && m === 'GET') {
+    const f = parseFilters(url.searchParams, SOURCE_IDS);
+    const q = parseQuery(f.q);
+    // 分面要掃較多列：有關鍵字、指定企業或作者時才算
+    const facets = !!(q.match || q.likes.length || f.advertiser || f.client || f.author || f.corrected);
+    const [r, indexing] = await Promise.all([db.search(f, q, { facets }), searchIndexStatus(env, db)]);
+    return json({ ...r, page: f.page, size: f.size, terms: q.terms, names, indexing });
+  }
+  if (p === '/api/search.csv' && m === 'GET') {
+    const f = { ...parseFilters(url.searchParams, SOURCE_IDS), size: 200 };
+    const q = parseQuery(f.q);
+    const all = [];
+    for (let page = 1; page <= 10; page++) {
+      const r = await db.search({ ...f, page }, q, { facets: false });
+      all.push(...r.items);
+      if (r.items.length < f.size) break;
+    }
+    const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+    const head = ['媒體', '判定', '日期', '標題', '作者', '廣告主', '產業', '提及客戶', '判定依據', '人工更正', '網址'];
+    const body = all.map((r) =>
+      [names[r.source], VERDICT_LABEL[r.verdict], r.date?.slice(0, 10), r.title, r.author, r.advertisers.map((x) => x.name).join('、'), r.industries.join('、'), r.clients.join('、'), r.reasons.join('；'), r.override ? r.override.by : '', r.url]
+        .map(esc)
+        .join(',')
+    );
+    return new Response('\ufeff' + [head.join(','), ...body].join('\n'), {
+      headers: { 'content-type': 'text/csv; charset=utf-8', 'content-disposition': 'attachment; filename="media-watch-search.csv"', 'cache-control': 'no-store', ...SEC },
+    });
+  }
+  if (p === '/api/overrides' && m === 'GET') return json(await db.recentOverrides(100));
+
+  // 人工更正：判定與廣告主。clear 為取消更正、回到規則判定
+  if (p === '/api/override' && m === 'POST') {
+    if (!mayCorrect(a)) return json({ error: '這個帳號不能更正判定' }, 403);
+    const b = await readJson(req);
+    const id = clean(b.id, 300);
+    const art = id && (await db.articleById(id));
+    if (!art) return json({ error: '找不到文章' }, 404);
+    if (b.clear) await db.clearOverride(id);
+    else {
+      const verdict = b.verdict == null || b.verdict === '' ? null : VERDICTS.includes(b.verdict) ? b.verdict : undefined;
+      if (verdict === undefined) return json({ error: '判定值不正確' }, 400);
+      const advertiser = splitAdvertisers(clean(b.advertiser, 200)).join('、') || null;
+      if (!verdict && !advertiser) return json({ error: '請選擇正確判定或填入廣告主' }, 400);
+      await db.setOverride(id, { verdict, advertiser, note: clean(b.note, 200) || null }, a.user);
+    }
+    // 立即重判這一篇（帳本、全文索引一起更新）；之後的掃描與全庫重判也會沿用
+    await reclassifyIds(env, [id]);
+    const [r] = (await db.search({ ...parseFilters(new URLSearchParams(), SOURCE_IDS), idEq: id }, parseQuery(''), { facets: false })).items;
+    return json({ ok: true, article: r || (await db.articleById(id)) });
+  }
+  return json({ error: 'method not allowed' }, 405);
+}
+
 export default {
   async fetch(req, env) {
     const url = new URL(req.url);
@@ -182,7 +259,7 @@ export default {
     if (!a.user) return json({ error: a.error }, a.status);
     try {
       if (url.pathname === '/api/me' && req.method === 'GET') return json({ user: a.user, via: a.via });
-      return await api(req, env, url);
+      return (await searchApi(req, env, url, a)) || (await api(req, env, url));
     } catch (e) {
       const status = e.status || (e instanceof SyntaxError ? 400 : 500);
       if (status === 500) console.error(e);

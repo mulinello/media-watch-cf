@@ -2,6 +2,7 @@
 import SIGNALS from '../config/signals.json' with { type: 'json' };
 import CLIENTS from '../config/clients.json' with { type: 'json' };
 import AUTHORS from '../config/authors.json' with { type: 'json' };
+import { indexText, buildWhere, orderBy, ftsRowid, textHash } from './core/search.js';
 
 const now = () => new Date().toISOString();
 const J = (s, d) => {
@@ -44,9 +45,11 @@ export class DB {
     const { results } = await this.d1.prepare('SELECT name, status FROM authors').all();
     const by = (s) => results.filter((r) => r.status === s).map((r) => r.name);
     const clients = (await this.getState('clients')) || CLIENTS;
+    const ov = await this.d1.prepare('SELECT article_id, verdict, advertiser, note, by_user, at FROM overrides').all();
     return {
       signals: SIGNALS,
       clients,
+      overrides: new Map(ov.results.map((r) => [r.article_id, r])),
       authors: {
         sponsored: [...new Set([...(AUTHORS.sponsored || []), ...by('sponsored')])],
         journalist: [...new Set([...(AUTHORS.journalist || []), ...by('journalist')])],
@@ -59,13 +62,13 @@ export class DB {
     return this.d1
       .prepare(
         `INSERT INTO articles (id, source, url, title, author, author_url, date, summary, badge, zone, body_marks,
-           verdict, score, reasons, industries, clients, pending_author, kept, first_seen, fetched_at)
-         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+           verdict, score, reasons, industries, clients, pending_author, kept, first_seen, fetched_at, fts_hash)
+         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
          ON CONFLICT(id) DO UPDATE SET title=excluded.title, author=excluded.author, author_url=excluded.author_url,
            date=COALESCE(excluded.date, articles.date), summary=excluded.summary, badge=excluded.badge, zone=excluded.zone,
            body_marks=excluded.body_marks, verdict=excluded.verdict, score=excluded.score, reasons=excluded.reasons,
            industries=excluded.industries, clients=excluded.clients, pending_author=excluded.pending_author,
-           kept=excluded.kept, fetched_at=excluded.fetched_at`
+           kept=excluded.kept, fetched_at=excluded.fetched_at, fts_hash=excluded.fts_hash`
       )
       .bind(
         a.id,
@@ -87,7 +90,8 @@ export class DB {
         a.pendingAuthor || null,
         a.kept ? 1 : 0,
         a.firstSeen || now(),
-        now()
+        now(),
+        a.ftsHash || null
       );
   }
   /** 帳本：先刪這篇的舊對應再寫新的，判定改變（例如降為一般報導）時自動移出 */
@@ -104,9 +108,21 @@ export class DB {
       ),
     ];
   }
+  /** 全文索引：用 id 雜湊出的 rowid 刪舊列再寫新列，不必掃整個索引 */
+  ftsStmts(id, terms) {
+    const rid = ftsRowid(id);
+    return [this.d1.prepare('DELETE FROM articles_fts WHERE rowid = ?').bind(rid), this.d1.prepare('INSERT INTO articles_fts (rowid, id, terms) VALUES (?, ?, ?)').bind(rid, id, terms)];
+  }
   async upsertMany(rows) {
     if (!rows.length) return;
-    const stmts = rows.flatMap((r) => [this.upsertStmt(r), ...this.ledgerStmts(r)]);
+    const stmts = rows.flatMap((r) => {
+      const terms = indexText(r);
+      const h = textHash(terms);
+      // 內容（標題、摘要、作者、產業、客戶、廣告主）沒變就不重寫索引
+      const fts = r.ftsHash === h ? [] : this.ftsStmts(r.id, terms);
+      r.ftsHash = h;
+      return [this.upsertStmt(r), ...this.ledgerStmts(r), ...fts];
+    });
     for (let i = 0; i < stmts.length; i += 100) await this.d1.batch(stmts.slice(i, i + 100));
   }
 
@@ -209,6 +225,7 @@ export class DB {
       pendingAuthor: r.pending_author,
       kept: !!r.kept,
       firstSeen: r.first_seen,
+      ftsHash: r.fts_hash || null,
     };
   }
 
@@ -274,14 +291,112 @@ export class DB {
     return results.map((r) => r.name);
   }
 
-  async prune(retentionDays) {
+  /**
+   * 一般報導與未收錄的文章 retentionDays 天後刪除（只用來判斷「看過沒」）；
+   * 確定廣編、高層專訪、疑似廣編是搜尋的主體，保留 archiveDays 天（預設三年）。收藏過、人工更正過的不刪。
+   * 先取出要刪的 id，再用 rowid 刪全文索引，避免掃整個索引。
+   */
+  async prune(retentionDays, archiveDays = 1095) {
     const cut = new Date(Date.now() - retentionDays * 86400e3).toISOString();
-    const r = await this.d1
-      .prepare('DELETE FROM articles WHERE first_seen < ? AND (date IS NULL OR date < ?) AND id NOT IN (SELECT id FROM saved)')
-      .bind(cut, cut)
-      .run();
+    const cutArchive = new Date(Date.now() - archiveDays * 86400e3).toISOString();
+    const { results } = await this.d1
+      .prepare(
+        `SELECT id FROM articles WHERE id NOT IN (SELECT id FROM saved) AND id NOT IN (SELECT article_id FROM overrides)
+           AND ((first_seen < ? AND (date IS NULL OR date < ?) AND (kept = 0 OR verdict = 'editorial'))
+             OR (first_seen < ? AND (date IS NULL OR date < ?)))
+         LIMIT 5000`
+      )
+      .bind(cut, cut, cutArchive, cutArchive)
+      .all();
+    const ids = results.map((r) => r.id);
+    const stmts = ids.flatMap((id) => [this.d1.prepare('DELETE FROM articles_fts WHERE rowid = ?').bind(ftsRowid(id)), this.d1.prepare('DELETE FROM articles WHERE id = ?').bind(id)]);
+    for (let i = 0; i < stmts.length; i += 100) await this.d1.batch(stmts.slice(i, i + 100));
     await this.d1.prepare('DELETE FROM runs WHERE at < ?').bind(cut).run();
-    return r.meta?.changes || 0;
+    return ids.length;
+  }
+
+  // ---------- 搜尋 ----------
+  /**
+   * @param f   parseFilters() 的篩選條件
+   * @param q   parseQuery() 的查詢
+   * @param facets 是否計算分面（各媒體、判定、產業篇數）。沒有關鍵字也沒有指定企業時，分面要掃全表，D1 免費方案每日讀取列數有限，所以省略
+   */
+  async search(f, q, { facets = true } = {}) {
+    const w = buildWhere(f, q);
+    const [cnt, page] = await Promise.all([
+      this.d1.prepare(`SELECT COUNT(*) AS n FROM articles a WHERE ${w.sql}`).bind(...w.args).first(),
+      this.d1
+        .prepare(
+          `SELECT a.*, o.verdict AS ov_verdict, o.advertiser AS ov_advertiser, o.note AS ov_note, o.by_user AS ov_by, o.at AS ov_at
+           FROM articles a LEFT JOIN overrides o ON o.article_id = a.id
+           WHERE ${w.sql} ORDER BY ${orderBy(f)} LIMIT ? OFFSET ?`
+        )
+        .bind(...w.args, f.size, (f.page - 1) * f.size)
+        .all(),
+    ]);
+    const results = page.results;
+    let facetOut = null;
+    if (facets) {
+      // 分面不套媒體、判定、產業三個條件，讓使用者看得到切換後會有幾篇
+      const base = buildWhere({ ...f, sources: [], verdicts: [], industries: [] }, q);
+      const [sv, ind] = await Promise.all([
+        this.d1.prepare(`SELECT a.source, a.verdict, COUNT(*) AS n FROM articles a WHERE ${base.sql} GROUP BY a.source, a.verdict`).bind(...base.args).all(),
+        this.d1.prepare(`SELECT j.value AS industry, COUNT(*) AS n FROM articles a, json_each(a.industries) j WHERE ${base.sql} GROUP BY j.value ORDER BY n DESC LIMIT 30`).bind(...base.args).all(),
+      ]);
+      facetOut = { sourceVerdict: sv.results, industries: ind.results };
+    }
+    const ids = results.map((r) => r.id);
+    const adv = new Map();
+    for (let i = 0; i < ids.length; i += 90) {
+      const part = ids.slice(i, i + 90);
+      const { results: lr } = await this.d1
+        .prepare(`SELECT article_id, advertiser, is_client FROM ledger WHERE advertiser <> '' AND article_id IN (${part.map(() => '?').join(',')})`)
+        .bind(...part)
+        .all();
+      for (const r of lr) adv.set(r.article_id, [...(adv.get(r.article_id) || []), { name: r.advertiser, isClient: !!r.is_client }]);
+    }
+    return {
+      total: cnt?.n || 0,
+      items: results.map((r) => {
+        const item = this.rowToItem(r);
+        delete item.ftsHash;
+        return {
+          ...item,
+          advertisers: adv.get(r.id) || [],
+          override: r.ov_by ? { verdict: r.ov_verdict, advertiser: r.ov_advertiser, note: r.ov_note, by: r.ov_by, at: r.ov_at } : null,
+        };
+      }),
+      facets: facetOut,
+    };
+  }
+  async articleById(id) {
+    const r = await this.d1.prepare('SELECT * FROM articles WHERE id = ?').bind(id).first();
+    return r ? this.rowToItem(r) : null;
+  }
+
+  // ---------- 人工更正 ----------
+  async getOverride(id) {
+    return this.d1.prepare('SELECT * FROM overrides WHERE article_id = ?').bind(id).first();
+  }
+  async setOverride(id, { verdict = null, advertiser = null, note = null }, by) {
+    await this.d1
+      .prepare(
+        `INSERT INTO overrides (article_id, verdict, advertiser, note, by_user, at) VALUES (?,?,?,?,?,?)
+         ON CONFLICT(article_id) DO UPDATE SET verdict = excluded.verdict, advertiser = excluded.advertiser, note = excluded.note, by_user = excluded.by_user, at = excluded.at`
+      )
+      .bind(id, verdict, advertiser, note, by, now())
+      .run();
+  }
+  async clearOverride(id) {
+    await this.d1.prepare('DELETE FROM overrides WHERE article_id = ?').bind(id).run();
+  }
+  /** 最近的更正（給「只看人工更正」以外的稽核用；不含內文） */
+  async recentOverrides(limit = 100) {
+    const { results } = await this.d1
+      .prepare('SELECT o.*, a.title, a.source, a.url, a.verdict AS now_verdict FROM overrides o LEFT JOIN articles a ON a.id = o.article_id ORDER BY o.at DESC LIMIT ?')
+      .bind(limit)
+      .all();
+    return results;
   }
 
   async logRun(day, source, stage, stats, warnings) {

@@ -1,0 +1,19 @@
+/* 搜尋分頁專用樣式。色彩、字級、間距只引用 tokens.css 的變數；共用元件沿用 app.css */
+.search-page .filters input.search-q { flex: 1 1 100%; max-width: none; min-width: 0; height: 44px; font-size: var(--text-lead); }
+.search-help { margin: calc(-1 * var(--sp-2)) 0 var(--sp-3); }
+.search-k { min-width: 40px; }
+.search-page .filters .search-short { min-width: 0; flex: 0 1 140px; }
+.search-dates { display: inline-flex; gap: var(--sp-2); align-items: center; }
+.search-check { display: inline-flex; gap: var(--sp-1); align-items: center; font-size: var(--text-label); color: var(--c-text); }
+.search-hit { background: var(--c-suspect-tint); color: inherit; padding: 0 1px; }
+.search-summary { color: var(--c-text); }
+.search-who { display: block; }
+.search-manual { display: inline-block; margin-left: var(--sp-1); font-size: var(--text-label); color: var(--c-accent); }
+.search-page .table td.actions .btn { margin-left: var(--sp-1); }
+.search-form .filters { margin: var(--sp-2) 0 0; }
+.search-form select, .search-form input { min-width: 0; }
+.search-form input { flex: 1 1 200px; }
+@media (max-width: 767px) {
+  .search-page .seg { flex-wrap: wrap; }
+  .search-page .filters .search-short { flex: 1 1 45%; }
+}

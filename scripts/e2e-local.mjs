@@ -131,6 +131,25 @@ try {
   const data3 = await (await get('/api/data')).json();
   assert.equal(data3.hits.filter((h) => h.verdict === 'sponsored').length, data2.hits.filter((h) => h.verdict === 'sponsored').length, '規則沒變，重判後確定廣編數不變');
 
+  // 6d. 精準搜尋：全庫重判後索引已建立；兩字企業名、篩選、判定依據
+  const post = (path, body) => fetch(base + path, { method: 'POST', headers: { authorization: `Bearer ${TOKEN}`, 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  const sr = await (await get('/api/search?q=' + encodeURIComponent('台電') + '&verdict=sponsored,exec,suspect')).json();
+  assert.equal(sr.indexing, null, '重判完成後索引應已就緒');
+  assert.ok(sr.total >= 1 && sr.items[0].reasons.length && sr.facets, '搜尋台電：' + JSON.stringify(sr).slice(0, 400));
+  const target = sr.items[0];
+  assert.equal((await (await get('/api/search?q=' + encodeURIComponent('台電') + '&source=wealth&verdict=sponsored')).json()).items.filter((x) => x.id === target.id && target.source !== 'wealth').length, 0, '媒體篩選');
+  // 人工更正：改判一般報導並補廣告主，再全庫重判後仍沿用
+  const ov = await (await post('/api/override', { id: target.id, verdict: 'editorial', note: 'e2e' })).json();
+  assert.equal(ov.article.verdict, 'editorial');
+  assert.match(ov.article.reasons[0], /人工更正為一般報導/);
+  await post('/api/reclassify', {});
+  for (let i = 0, s2 = {}; i < 20 && s2.status !== 'done'; i++) await sleep(1000), (s2 = await (await get('/api/reclassify')).json());
+  const after = await (await get('/api/search?corrected=1&verdict=')).json();
+  assert.equal(after.items.find((x) => x.id === target.id)?.verdict, 'editorial', '重判後沿用人工更正');
+  await post('/api/override', { id: target.id, clear: true });
+  assert.equal((await (await get('/api/search?corrected=1&verdict=')).json()).total, 0, '取消更正');
+  assert.equal((await post('/api/override', { id: target.id, verdict: 'bad' })).status, 400);
+
   // 7. 摘要給 AI 讀：50 行以內
   const sum = await (await get('/api/summary')).text();
   assert.ok(sum.split('\n').length <= 50);

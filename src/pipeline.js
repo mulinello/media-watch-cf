@@ -5,6 +5,7 @@ import { DB } from './db.js';
 import { SOURCES } from './sources/index.js';
 import { classify, shouldKeep, gate, inWindow, idOf } from './core/classify.js';
 import { advertisersOf, clientIndex } from './core/advertisers.js';
+import { applyOverride, overrideAdvertisers } from './core/overrides.js';
 
 export const today = () => new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 10); // 台北日期
 
@@ -154,12 +155,13 @@ function build(rt, item, art) {
   return judge(rt, { ...merged, id: idOf(merged.url) });
 }
 
-/** 判定＋收錄＋廣告主歸戶；抓取與重判共用 */
-function judge(rt, item) {
-  const c = classify(item, rt.ctx);
-  const out = { ...item, ...c, kept: shouldKeep(c, rt.settings) };
+/** 判定＋收錄＋廣告主歸戶；抓取與重判共用。人工更正優先於規則 */
+export function judge(rt, item) {
+  const ov = rt.ctx.overrides?.get(item.id);
+  const c = applyOverride(classify(item, rt.ctx), ov);
+  const out = { ...item, ...c, manual: !!c.manual, kept: shouldKeep(c, rt.settings) };
   rt.idx ||= clientIndex(rt.ctx.clients);
-  out.advertisers = advertisersOf(out, rt.ctx, rt.idx);
+  out.advertisers = overrideAdvertisers(out, ov, rt.idx) || advertisersOf(out, rt.ctx, rt.idx);
   return out;
 }
 
@@ -171,6 +173,15 @@ export async function reclassifyAuthor(env, name) {
   const out = rows.map((r) => judge(rt, r));
   await rt.db.upsertMany(out);
   return out.length;
+}
+
+/** 指定文章重判（人工更正後立即生效） */
+export async function reclassifyIds(env, ids) {
+  const rt = await makeRuntime(env);
+  rt.ctx = await rt.db.loadContext();
+  const rows = (await Promise.all(ids.map((id) => rt.db.articleById(id)))).filter(Boolean);
+  await rt.db.upsertMany(rows.map((r) => judge(rt, r)));
+  return rows.length;
 }
 
 // ---------- 全庫重判：改了客戶名單或判定規則後，用佇列分批重判所有文章 ----------
@@ -236,5 +247,9 @@ export async function handleReclassify(env, { after }) {
   const done = rows.length < RECLASSIFY_BATCH;
   await rt.db.setState('reclassify', { ...st, done: (st.done || 0) + rows.length, changed: (st.changed || 0) + changed, status: done ? 'done' : 'running', updatedAt: new Date().toISOString() });
   if (!done) await env.QUEUE.send({ type: 'reclassify', after: rows[rows.length - 1].id });
-  else await rt.db.logRun(today(), '*', 'reclassify', { total: (st.done || 0) + rows.length, changed: (st.changed || 0) + changed, reason: st.reason }, []);
+  else {
+    // 全庫重判會替每篇補上全文索引，做完即可搜尋
+    await rt.db.setState('search:ready', { at: new Date().toISOString() });
+    await rt.db.logRun(today(), '*', 'reclassify', { total: (st.done || 0) + rows.length, changed: (st.changed || 0) + changed, reason: st.reason }, []);
+  }
 }
