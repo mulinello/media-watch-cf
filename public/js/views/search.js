@@ -19,6 +19,16 @@ function loadCss() {
 }
 
 function readState(param) {
+  // #search/台電（客戶頁的「搜尋競媒」）：不是 key=value 時整段當關鍵字
+  if (param && !param.includes('=')) {
+    let q = param;
+    try {
+      q = decodeURIComponent(param);
+    } catch {
+      /* 已解碼 */
+    }
+    param = `q=${encodeURIComponent(q)}`;
+  }
   const sp = new URLSearchParams(param || sessionStorage.getItem('mw-search') || '');
   const list = (k) => (sp.get(k) || '').split(',').filter(Boolean);
   return {
@@ -83,6 +93,9 @@ export default async function search(ctx = {}) {
   const [savedRows, clientData] = await Promise.all([api('/api/saved').catch(() => []), api('/api/clients').catch(() => ({ industries: [] }))]);
   const savedIds = new Set(savedRows.map((x) => x.id));
   const industries = (clientData.industries || []).map((i) => i.name);
+  // 提案功能在多人版的 ui.js；還沒上線時不顯示「加入提案」
+  const ui = await import('../ui.js').catch(() => null);
+  const openProposal = typeof ui?.openProposal === 'function' ? ui.openProposal : null;
   let names = {};
 
   const title = el('h2', {}, '搜尋競媒廣編');
@@ -212,12 +225,20 @@ export default async function search(ctx = {}) {
     return b;
   }
 
+  function proposalBtn(h) {
+    if (!openProposal) return null;
+    const client = h.clients?.[0] || h.advertisers?.[0]?.name || '';
+    return el('button', { type: 'button', class: 'btn', onclick: () => openProposal({ title: h.title, client, industry: h.industries?.[0] || '', sources: [{ title: h.title, url: h.url, articleId: h.id }] }) }, '加入提案');
+  }
+
   function row(h, terms) {
     const adv = h.advertisers || [];
     const who = [
       adv.length ? el('span', { class: 'search-who' }, el('span', { class: 'label' }, '廣告主 '), adv.map((a) => a.name).join('、')) : null,
       h.industries?.length ? el('span', { class: 'search-who' }, el('span', { class: 'label' }, '產業 '), h.industries.join('、')) : null,
-      h.clients?.length ? el('span', { class: 'search-who' }, el('span', { class: 'label' }, '客戶 '), h.clients.join('、')) : null,
+      h.clients?.length
+        ? el('span', { class: 'search-who' }, el('span', { class: 'label' }, '客戶 '), ...h.clients.flatMap((c, i) => [i ? '、' : null, el('a', { href: `#clients/${encodeURIComponent(c)}` }, c)]))
+        : null,
     ].filter(Boolean);
     const reasons = h.reasons || [];
     const editBtn = el('button', { type: 'button', class: 'btn search-edit', 'aria-expanded': 'false' }, '更正');
@@ -238,7 +259,7 @@ export default async function search(ctx = {}) {
       td('作者', h.author ? highlight(h.author, terms) : '—'),
       td('日期', el('span', { class: 'num' }, fmtDate(h.date)), 'nowrap'),
       td(who.length ? null : '廣告主', who.length ? who : '—'),
-      td(null, [star(h), editBtn], 'actions')
+      td(null, [star(h), editBtn, proposalBtn(h)], 'actions')
     );
     const detail = el('tr', { class: 'detail', hidden: true });
     editBtn.addEventListener('click', () => {
