@@ -23,7 +23,9 @@
    5. 在應用程式頁面複製 Application Audience (AUD) Tag。Worker → Settings → Variables 新增：
       - `ACCESS_TEAM_DOMAIN`：`<team>.cloudflareaccess.com`，寫進 `wrangler.jsonc` 的 vars（後台設的會被部署覆蓋）
       - `ACCESS_AUD`：剛才的 AUD，同樣寫進 `wrangler.jsonc` 的 vars（已填）
-      - `ALLOWED_EMAILS` 不必在後台設：已寫在 `wrangler.jsonc` 的 vars（預設只開放 Stephen 的帳號），要加人改那裡再部署。Access 政策的 Emails 要放同一批帳號。
+      - `ADMIN_EMAILS`：系統擁有者（永遠是系統管理員），寫在 `wrangler.jsonc` 的 vars。
+      - 其他同仁：系統管理員在儀表板「管理 → 帳號」新增，指定角色（系統管理員、總經理、副總經理、業務）與部門，不必改程式；總經理、副總經理也能在同一頁新增業務（副總經理限本部門）。示範資料：migration 0003 建了 Nomo（真實）、葉陶聖與郭燕蓉（email 待補的佔位帳號）與幾個 @example.com 示範帳號，正式使用前在帳號頁停用示範帳號。Access 政策也要允許他們的 Google 帳號，否則到不了登入後的畫面。
+      - `ALLOWED_EMAILS` 是舊名單，名單上的人第一次登入時自動建成業務，之後以帳號頁為準。
    程式會自己驗證 Access 的簽章與 email，不只看標頭；Access 設錯時是擋下而不是放行。
    - ADMIN_TOKEN（選填）：給排程工具或 AI 助理呼叫 `/api/*`，Secret 內容為 32 字元以上的亂數。只能呼叫 API，不能開儀表板。
 5. LINE 推播（選用）：新增 Secret `LINE_CHANNEL_TOKEN` 與 `LINE_USER_ID`。

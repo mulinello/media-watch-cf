@@ -4,6 +4,8 @@ import CLIENTS from '../config/clients.json' with { type: 'json' };
 import AUTHORS from '../config/authors.json' with { type: 'json' };
 
 const now = () => new Date().toISOString();
+const twDay = (iso) => new Date(Date.parse(iso) + 8 * 3600e3).toISOString().slice(0, 10);
+export const newId = () => crypto.randomUUID();
 const J = (s, d) => {
   try {
     return s == null ? d : JSON.parse(s);
@@ -100,7 +102,8 @@ export class DB {
       ...a.advertisers.map((x) =>
         this.d1
           .prepare('INSERT OR REPLACE INTO ledger (article_id, advertiser, is_client, industry, source, verdict, month, date, title, url) VALUES (?,?,?,?,?,?,?,?,?,?)')
-          .bind(id, x.advertiser, x.isClient ? 1 : 0, x.industry, a.source, a.verdict, month, a.date || null, (a.title || '').slice(0, 200), a.url)
+          // 沒有發布日期的文章用第一次看到的台北日期（每日掃描，誤差一天內），不要退回月初
+          .bind(id, x.advertiser, x.isClient ? 1 : 0, x.industry, a.source, a.verdict, month, a.date || twDay(a.firstSeen || now()), (a.title || '').slice(0, 200), a.url)
       ),
     ];
   }
@@ -276,11 +279,14 @@ export class DB {
 
   async prune(retentionDays) {
     const cut = new Date(Date.now() - retentionDays * 86400e3).toISOString();
+    // 任何人收藏過的文章都不刪（收藏改為每人一份：user_saved）
     const r = await this.d1
-      .prepare('DELETE FROM articles WHERE first_seen < ? AND (date IS NULL OR date < ?) AND id NOT IN (SELECT id FROM saved)')
+      .prepare('DELETE FROM articles WHERE first_seen < ? AND (date IS NULL OR date < ?) AND id NOT IN (SELECT article_id FROM user_saved)')
       .bind(cut, cut)
       .run();
     await this.d1.prepare('DELETE FROM runs WHERE at < ?').bind(cut).run();
+    // 使用紀錄保留三年
+    await this.d1.prepare('DELETE FROM audit WHERE at < ?').bind(new Date(Date.now() - 1095 * 86400e3).toISOString()).run();
     return r.meta?.changes || 0;
   }
 
@@ -296,17 +302,312 @@ export class DB {
     return results.map((r) => ({ ...r, stats: J(r.stats, {}), warnings: J(r.warnings, []) }));
   }
 
-  async saved() {
-    const { results } = await this.d1.prepare('SELECT * FROM saved ORDER BY saved_at DESC').all();
-    return results.map((r) => ({ ...J(r.snapshot, {}), id: r.id, savedAt: r.saved_at }));
+  // ---------- 收藏（每人一份） ----------
+  async saved(user) {
+    const { results } = await this.d1.prepare('SELECT * FROM user_saved WHERE user_email = ? ORDER BY saved_at DESC').bind(user).all();
+    return results.map((r) => ({ ...J(r.snapshot, {}), id: r.article_id, savedAt: r.saved_at }));
   }
-  async save(id, remove) {
-    if (remove) return this.d1.prepare('DELETE FROM saved WHERE id = ?').bind(id).run();
+  async save(user, id, remove) {
+    if (remove) return this.d1.prepare('DELETE FROM user_saved WHERE user_email = ? AND article_id = ?').bind(user, id).run();
     const row = await this.d1.prepare('SELECT * FROM articles WHERE id = ?').bind(id).first();
     if (!row) return null;
     return this.d1
-      .prepare('INSERT INTO saved (id, saved_at, snapshot) VALUES (?,?,?) ON CONFLICT(id) DO NOTHING')
-      .bind(id, now(), JSON.stringify(this.rowToItem(row)))
+      .prepare('INSERT INTO user_saved (user_email, article_id, saved_at, snapshot) VALUES (?,?,?,?) ON CONFLICT DO NOTHING')
+      .bind(user, id, now(), JSON.stringify(this.rowToItem(row)))
       .run();
   }
+  /** 改版前的共用收藏，交給系統擁有者 */
+  async claimLegacySaved(user) {
+    await this.d1.prepare("UPDATE OR IGNORE user_saved SET user_email = ? WHERE user_email = '*legacy*'").bind(user).run();
+  }
+
+  // ---------- 帳號 ----------
+  async getUser(email) {
+    return this.d1.prepare('SELECT * FROM users WHERE email = ?').bind(email).first();
+  }
+  async listUsers() {
+    const { results } = await this.d1.prepare('SELECT * FROM users ORDER BY status, role, email').all();
+    return results;
+  }
+  /** also：要一起寫入的語句（例如操作紀錄），同一個交易 */
+  async putUser({ email, name = '', role, dept = null, status = 'active' }, by, also = []) {
+    const put = this.d1
+      .prepare(
+        `INSERT INTO users (email, name, role, dept, status, created_at, created_by) VALUES (?,?,?,?,?,?,?)
+         ON CONFLICT(email) DO UPDATE SET name = excluded.name, role = excluded.role, dept = excluded.dept, status = excluded.status`
+      )
+      .bind(email, name, role, dept, status, now(), by);
+    await this.d1.batch([put, ...also]);
+  }
+  async departments() {
+    const { results } = await this.d1.prepare('SELECT name FROM departments ORDER BY sort, name').all();
+    return results.map((r) => r.name);
+  }
+  async addDepartment(name) {
+    await this.d1.prepare('INSERT OR IGNORE INTO departments (name, sort) VALUES (?, (SELECT COALESCE(MAX(sort), 0) + 1 FROM departments))').bind(name).run();
+  }
+  async touchUser(email) {
+    await this.d1.prepare('UPDATE users SET last_seen = ? WHERE email = ?').bind(now(), email).run();
+  }
+  async countAdmins() {
+    return (await this.d1.prepare("SELECT COUNT(*) AS n FROM users WHERE role = 'admin' AND status = 'active'").first())?.n || 0;
+  }
+
+  // ---------- 操作紀錄 ----------
+  /** 操作紀錄的 INSERT；要和異動同一個 batch（同一個交易）時用這個 */
+  auditStmt(user, action, target, detail) {
+    return this.d1
+      .prepare('INSERT INTO audit (at, user_email, action, target, detail) VALUES (?,?,?,?,?)')
+      .bind(now(), user, action, target == null ? null : String(target).slice(0, 200), detail == null ? null : JSON.stringify(detail).slice(0, 2000));
+  }
+  /** 同一個 batch 裡，前一句有改到資料才寫紀錄（changes() 看的是上一句） */
+  auditIfChangedStmt(user, action, target, detail) {
+    return this.d1
+      .prepare('INSERT INTO audit (at, user_email, action, target, detail) SELECT ?,?,?,?,? WHERE changes() > 0')
+      .bind(now(), user, action, target == null ? null : String(target).slice(0, 200), detail == null ? null : JSON.stringify(detail).slice(0, 2000));
+  }
+  async audit(user, action, target, detail) {
+    await this.auditStmt(user, action, target, detail).run();
+  }
+  async auditLog({ user = null, days = 30, changesOnly = false, limit = 500 } = {}) {
+    const where = ['at >= ?'];
+    const args = [new Date(Date.now() - days * 86400e3).toISOString()];
+    if (user) where.push('user_email = ?'), args.push(user);
+    if (changesOnly) where.push("action NOT LIKE 'view.%'");
+    const n = Math.min(Math.max(Math.trunc(Number(limit)) || 500, 1), 20000);
+    const { results } = await this.d1.prepare(`SELECT * FROM audit WHERE ${where.join(' AND ')} ORDER BY id DESC LIMIT ?`).bind(...args, n).all();
+    return results.map((r) => ({ ...r, detail: J(r.detail, null) }));
+  }
+  /** 使用狀況：每人每種行為的次數、使用天數、最後使用時間，加上每日活躍人數與熱門搜尋字 */
+  async usage(days, owners = null) {
+    const since = new Date(Date.now() - days * 86400e3).toISOString();
+    // 範圍名單以 JSON 傳一個參數，人數再多也不會超過 D1 每句 100 個參數
+    const only = owners ? ' AND user_email IN (SELECT value FROM json_each(?))' : '';
+    const oa = owners ? [JSON.stringify(owners)] : [];
+    const day = "substr(datetime(at, '+8 hours'), 1, 10)";
+    const [byAction, byDay, perDay, terms, users] = await Promise.all([
+      this.d1.prepare(`SELECT user_email, action, COUNT(*) AS n, MAX(at) AS last FROM audit WHERE at >= ?${only} GROUP BY user_email, action`).bind(since, ...oa).all(),
+      this.d1.prepare(`SELECT user_email, COUNT(DISTINCT ${day}) AS days FROM audit WHERE at >= ?${only} GROUP BY user_email`).bind(since, ...oa).all(),
+      this.d1.prepare(`SELECT ${day} AS day, COUNT(DISTINCT user_email) AS users, COUNT(*) AS n FROM audit WHERE at >= ?${only} GROUP BY day ORDER BY day`).bind(since, ...oa).all(),
+      this.d1.prepare(`SELECT target AS q, COUNT(*) AS n, COUNT(DISTINCT user_email) AS users FROM audit WHERE at >= ?${only} AND action = 'view.search' AND target IS NOT NULL GROUP BY target ORDER BY n DESC LIMIT 30`).bind(since, ...oa).all(),
+      this.listUsers(),
+    ]);
+    const inScope = (e) => !owners || owners.includes(e);
+    const people = new Map(users.filter((u) => inScope(u.email)).map((u) => [u.email, { email: u.email, name: u.name, role: u.role, dept: u.dept, status: u.status, lastSeen: u.last_seen, days: 0, actions: {}, last: null }]));
+    for (const r of byAction.results) {
+      let p = people.get(r.user_email);
+      if (!p) people.set(r.user_email, (p = { email: r.user_email, name: '', role: null, status: 'removed', days: 0, actions: {}, last: null }));
+      p.actions[r.action] = r.n;
+      if (!p.last || r.last > p.last) p.last = r.last;
+    }
+    for (const r of byDay.results) if (people.get(r.user_email)) people.get(r.user_email).days = r.days;
+    return { days, since, people: [...people.values()].sort((a, b) => (b.last || '').localeCompare(a.last || '')), perDay: perDay.results, terms: terms.results };
+  }
+
+  // ---------- 客戶分級 ----------
+  async clientMeta() {
+    const { results } = await this.d1.prepare('SELECT * FROM client_meta').all();
+    return results;
+  }
+  async getClientMeta(name) {
+    return this.d1.prepare('SELECT * FROM client_meta WHERE name = ?').bind(name).first();
+  }
+  /**
+   * 部分更新：patch 裡沒有的欄位（undefined）保留原值；null 或空字串表示清空。
+   * create＝true 時只新增，同名已存在回 'exists'。
+   */
+  async setClientMeta(name, patch, by, { create = false, audit = null, also = [] } = {}) {
+    const has = (k) => patch[k] !== undefined;
+    if (create) {
+      // audit：auditIfChangedStmt，同一交易，有新增才留紀錄
+      const [r] = await this.d1.batch([
+        this.d1
+          .prepare('INSERT OR IGNORE INTO client_meta (name, industry, tier, memo, updated_at, updated_by) VALUES (?,?,?,?,?,?)')
+          .bind(name, patch.industry ?? null, patch.tier || 'review', patch.memo ?? null, now(), by),
+        ...(audit ? [audit] : []),
+      ]);
+      return r.meta?.changes ? 'created' : 'exists';
+    }
+    const put = this.d1
+      .prepare(
+        `INSERT INTO client_meta (name, industry, tier, memo, updated_at, updated_by) VALUES (?1, ?2, COALESCE(?3, 'review'), ?4, ?5, ?6)
+         ON CONFLICT(name) DO UPDATE SET
+           industry = CASE WHEN ?7 THEN excluded.industry ELSE client_meta.industry END,
+           tier = CASE WHEN ?8 THEN excluded.tier ELSE client_meta.tier END,
+           memo = CASE WHEN ?9 THEN excluded.memo ELSE client_meta.memo END,
+           updated_at = excluded.updated_at, updated_by = excluded.updated_by`
+      )
+      .bind(name, patch.industry ?? null, patch.tier ?? null, patch.memo ?? null, now(), by, has('industry') ? 1 : 0, has('tier') ? 1 : 0, has('memo') ? 1 : 0);
+    await this.d1.batch([put, ...(audit ? [audit] : []), ...also]);
+    return 'updated';
+  }
+  async isAssigned(client, email) {
+    return !!(await this.d1.prepare('SELECT 1 FROM client_assign WHERE client = ? AND user_email = ?').bind(client, email).first());
+  }
+
+  // ---------- 客戶指派 ----------
+  async assignments() {
+    const { results } = await this.d1.prepare('SELECT * FROM client_assign ORDER BY client, role, user_email').all();
+    return results;
+  }
+  /** role 為 null 表示取消指派；設為主責時，原本的主責改為協同（一家只有一位主責） */
+  /**
+   * scope：操作者管得到的人（null＝全部）。設主責時只有在「現任主責都在 scope 內」才會寫入，
+   * 檢查與寫入在同一個交易裡，兩位副總經理同時指派也不會互蓋。回傳 true＝已寫入。
+   * audit：auditIfChangedStmt，同一個交易，只在寫入成功時才會留下。
+   */
+  async setAssign(client, email, role, by, { scope = null, audit = null } = {}) {
+    const au = audit ? [audit] : [];
+    if (!role) {
+      const [r] = await this.d1.batch([this.d1.prepare('DELETE FROM client_assign WHERE client = ? AND user_email = ?').bind(client, email), ...au]);
+      return !!r.meta?.changes;
+    }
+    const sc = scope ? JSON.stringify(scope) : null;
+    // 擋下：要設主責，但現任主責是 scope 以外的人
+    const blocked = `?4 = 'lead' AND ?5 IS NOT NULL AND EXISTS (SELECT 1 FROM client_assign WHERE client = ?1 AND role = 'lead' AND user_email <> ?2 AND user_email NOT IN (SELECT value FROM json_each(?5)))`;
+    const stmts = [
+      this.d1
+        .prepare(
+          `INSERT INTO client_assign (client, user_email, role, assigned_by, assigned_at) SELECT ?1, ?2, ?4, ?3, ?6 WHERE NOT (${blocked})
+           ON CONFLICT(client, user_email) DO UPDATE SET role = excluded.role, assigned_by = excluded.assigned_by, assigned_at = excluded.assigned_at`
+        )
+        .bind(client, email, by, role, sc, now()),
+      // 紀錄緊接在寫入之後，被擋下（沒改到資料）就不記
+      ...au,
+    ];
+    if (role === 'lead')
+      stmts.push(
+        this.d1
+          .prepare(
+            `UPDATE client_assign SET role = 'support' WHERE client = ?1 AND role = 'lead' AND user_email <> ?2
+               AND (?3 IS NULL OR user_email IN (SELECT value FROM json_each(?3)))
+               AND EXISTS (SELECT 1 FROM client_assign WHERE client = ?1 AND user_email = ?2 AND role = 'lead')`
+          )
+          .bind(client, email, sc)
+      );
+    const res = await this.d1.batch(stmts);
+    return !!res[0].meta?.changes;
+  }
+  /** 客戶×業務總表的附帶數字：每家客戶的提案數、近 90 天競媒廣編數；每位業務近 30 天看客戶次數 */
+  async assignStats() {
+    const since90 = new Date(Date.now() - 90 * 86400e3).toISOString().slice(0, 10);
+    const since30 = new Date(Date.now() - 30 * 86400e3).toISOString();
+    const [props, ads, views] = await Promise.all([
+      this.d1.prepare("SELECT client, owner, COUNT(*) AS n, SUM(CASE WHEN status IN ('idea','researching','pitched') THEN 1 ELSE 0 END) AS open FROM proposals WHERE client IS NOT NULL GROUP BY client, owner").all(),
+      this.d1.prepare("SELECT advertiser AS client, COUNT(*) AS n, MAX(COALESCE(date, month)) AS last FROM ledger WHERE advertiser <> '' AND substr(COALESCE(date, month || '-01'), 1, 10) >= ? GROUP BY advertiser").bind(since90).all(),
+      this.d1.prepare("SELECT user_email, target AS client, COUNT(*) AS n, MAX(at) AS last FROM audit WHERE action = 'view.client' AND at >= ? GROUP BY user_email, target").bind(since30).all(),
+    ]);
+    return { proposals: props.results, ads: ads.results, views: views.results };
+  }
+  /** 客戶相關文章（廣編帳本＋提及），客戶研究室用 */
+  async clientArticles(name, aliases = [], limit = 60) {
+    const { results } = await this.d1
+      .prepare(
+        `SELECT a.* FROM articles a WHERE EXISTS (SELECT 1 FROM json_each(a.clients) j WHERE j.value = ?)
+           OR a.id IN (SELECT article_id FROM ledger WHERE advertiser IN (SELECT value FROM json_each(?)))
+         ORDER BY COALESCE(a.date, a.first_seen) DESC LIMIT ?`
+      )
+      .bind(name, JSON.stringify([name, ...aliases]), limit)
+      .all();
+    return results.map((r) => this.rowToItem(r));
+  }
+
+  // ---------- 提案機會 ----------
+  /** owners：看得到誰的提案（null＝全部；陣列＝這些人的） */
+  async proposals({ client = null, owners = null } = {}) {
+    const where = [];
+    const args = [];
+    if (owners) where.push('owner IN (SELECT value FROM json_each(?))'), args.push(JSON.stringify(owners));
+    if (client) where.push('client = ?'), args.push(client);
+    const { results } = await this.d1
+      .prepare(
+        `SELECT * FROM proposals ${where.length ? 'WHERE ' + where.join(' AND ') : ''}
+         ORDER BY CASE status WHEN 'won' THEN 3 WHEN 'lost' THEN 4 WHEN 'dropped' THEN 5 ELSE 1 END, updated_at DESC LIMIT 500`
+      )
+      .bind(...args)
+      .all();
+    return results.map((r) => ({ ...r, sources: J(r.sources, []) }));
+  }
+  async proposal(id) {
+    const r = await this.d1.prepare('SELECT * FROM proposals WHERE id = ?').bind(id).first();
+    return r ? { ...r, sources: J(r.sources, []) } : null;
+  }
+  /**
+   * version：修改時帶讀到的 updated_at，與資料庫不符就不寫（回 false）。新增時為 null。
+   * audit：auditIfChangedStmt，同一個交易，有寫入才記。
+   */
+  async putProposal(p, by, { version = null, audit = null } = {}) {
+    const t = now();
+    if (version) {
+      const [r] = await this.d1.batch([
+        this.d1
+          .prepare(
+            `UPDATE proposals SET title = ?, client = ?, industry = ?, angle = ?, next_step = ?, status = ?, due = ?, visibility = ?, sources = ?, updated_at = ?, updated_by = ?
+             WHERE id = ? AND updated_at = ?`
+          )
+          .bind(p.title, p.client, p.industry, p.angle, p.next_step, p.status, p.due, p.visibility, JSON.stringify(p.sources || []), t, by, p.id, version),
+        ...(audit ? [audit] : []),
+      ]);
+      return !!r.meta?.changes;
+    }
+    const ins = this.d1
+      .prepare(
+        `INSERT INTO proposals (id, title, client, industry, angle, next_step, status, due, owner, visibility, sources, created_at, updated_at, updated_by)
+         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+         ON CONFLICT(id) DO UPDATE SET title = excluded.title, client = excluded.client, industry = excluded.industry, angle = excluded.angle,
+           next_step = excluded.next_step, status = excluded.status, due = excluded.due, visibility = excluded.visibility,
+           sources = excluded.sources, updated_at = excluded.updated_at, updated_by = excluded.updated_by`
+      )
+      .bind(p.id, p.title, p.client, p.industry, p.angle, p.next_step, p.status, p.due, p.owner, p.visibility, JSON.stringify(p.sources || []), t, t, by);
+    await this.d1.batch([ins, ...(audit ? [audit] : [])]);
+    return true;
+  }
+  /** 只改狀態（拖放用）。version＝讀到的 updated_at，不一致表示別人改過，回 false */
+  async setProposalStatus(id, status, version, by, audit = null) {
+    const [r] = await this.d1.batch([
+      this.d1.prepare('UPDATE proposals SET status = ?, updated_at = ?, updated_by = ? WHERE id = ? AND updated_at = ?').bind(status, now(), by, id, version),
+      ...(audit ? [audit] : []),
+    ]);
+    return !!r.meta?.changes;
+  }
+  async assigneesOf(client) {
+    const { results } = await this.d1.prepare('SELECT user_email, role FROM client_assign WHERE client = ?').bind(client).all();
+    return results;
+  }
+  async deleteProposal(id) {
+    await this.d1.prepare('DELETE FROM proposals WHERE id = ?').bind(id).run();
+  }
+
+  // ---------- 客戶筆記（只有本人） ----------
+  /** owners：看得到誰的筆記（null＝全部） */
+  async notes(client, owners = null) {
+    const where = ['client = ?'];
+    const args = [client];
+    if (owners) where.push('owner IN (SELECT value FROM json_each(?))'), args.push(JSON.stringify(owners));
+    const { results } = await this.d1.prepare(`SELECT * FROM notes WHERE ${where.join(' AND ')} ORDER BY updated_at DESC LIMIT 300`).bind(...args).all();
+    return results;
+  }
+  async noteCounts(owners = null) {
+    const q = owners
+      ? this.d1.prepare('SELECT client, COUNT(*) AS n FROM notes WHERE owner IN (SELECT value FROM json_each(?)) GROUP BY client').bind(JSON.stringify(owners))
+      : this.d1.prepare('SELECT client, COUNT(*) AS n FROM notes GROUP BY client');
+    const { results } = await q.all();
+    return Object.fromEntries(results.map((r) => [r.client, r.n]));
+  }
+  async putNote({ id, client, body }, owner) {
+    const t = now();
+    if (id) {
+      const r = await this.d1.prepare('UPDATE notes SET body = ?, updated_at = ? WHERE id = ? AND owner = ?').bind(body, t, id, owner).run();
+      return r.meta?.changes ? id : null;
+    }
+    const nid = newId();
+    await this.d1.prepare('INSERT INTO notes (id, client, owner, body, created_at, updated_at) VALUES (?,?,?,?,?,?)').bind(nid, client, owner, body, t, t).run();
+    return nid;
+  }
+  async deleteNote(id, owner) {
+    const r = await this.d1.prepare('DELETE FROM notes WHERE id = ? AND owner = ?').bind(id, owner).run();
+    return r.meta?.changes || 0;
+  }
+
+
 }
