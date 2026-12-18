@@ -3,6 +3,34 @@
 // 篩選條件寫在網址 #market/industry/<查詢字串>，可直接分享給同事。
 import { el, td, table, safeUrl, fmtDate, empty, icon } from '../dom.js';
 import { api } from '../api.js';
+import { barList, sparkline, countUp } from '../charts.js';
+
+// 類型圖示：與 dom.js icon() 同規格（16×16、1.5 線寬、currentColor），只在這一頁用
+const NS = 'http://www.w3.org/2000/svg';
+const TYPE_PATHS = {
+  官方消息: 'M2 14h12M3 6h10M8 2L2.5 5h11zM4 6v6M8 6v6M12 6v6',
+  新聞: 'M2.5 3h9v10h-9zM11.5 6h2v6a1 1 0 0 1-2 0M4.5 5.5h5M4.5 8h5M4.5 10.5h3',
+  活動: 'M2.5 3.5h11v10h-11zM2.5 6.5h11M5 2v3M11 2v3',
+  Campaign: 'M2.5 6.5h3l6-3v9l-6-3h-3zM5 9.5l1 4',
+};
+function typeIcon(type) {
+  const svg = document.createElementNS(NS, 'svg');
+  svg.setAttribute('viewBox', '0 0 16 16');
+  svg.setAttribute('class', 'i');
+  svg.setAttribute('role', 'img');
+  svg.setAttribute('aria-label', type);
+  const t = document.createElementNS(NS, 'title');
+  t.textContent = type;
+  const p = document.createElementNS(NS, 'path');
+  p.setAttribute('d', TYPE_PATHS[type] || TYPE_PATHS['官方消息']);
+  for (const [k, v] of Object.entries({ fill: 'none', stroke: 'currentColor', 'stroke-width': '1.5', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' })) p.setAttribute(k, v);
+  svg.append(t, p);
+  return svg;
+}
+const card = (title, aside, ...body) => el('section', { class: 'card' }, el('header', { class: 'card-h' }, el('h3', {}, title), aside || null), ...body);
+function kpi(label, value, unit, foot) {
+  return el('section', { class: 'card kpi' }, el('h3', {}, label), el('p', { class: 'kpi-v' }, countUp(el('span', { class: 'num' }), value), el('span', { class: 'unit' }, unit)), el('div', { class: 'kpi-foot' }, foot));
+}
 
 const PAGE = 100;
 const DAYS = [7, 30, 90];
@@ -95,6 +123,8 @@ export default async function radar(ctx = {}) {
         td(
           '情報',
           [
+            typeIcon(it.type),
+            ' ',
             it.importance === '高' ? el('span', { class: 'tag exec', title: '重要性高' }, '高') : null,
             it.importance === '高' ? ' ' : null,
             el('a', { href: safeUrl(it.url), target: '_blank', rel: 'noopener noreferrer' }, it.title),
@@ -154,9 +184,62 @@ export default async function radar(ctx = {}) {
     runMsg
   );
 
-  await load();
   // 常用篩選（期間、產業、搜尋）放外面；客戶、重要性、類型與來源狀態預設收合
   const extra = [f.client, f.importance, f.type].filter(Boolean).length;
   const extraBox = el('details', { open: extra ? true : null }, el('summary', { class: 'label' }, '更多篩選與來源狀態'), el('div', { class: 'filters' }, fClient, fImp, fType), status);
-  return el('div', {}, el('div', { class: 'filters' }, dayBar, fInd, fQ, count), extraBox, holder);
+
+  // 總覽：KPI＋近 7 天各產業（點一下就篩選）＋重點客戶動態
+  const ov = meta.overview || { total: 0, high: 0, withClient: 0, daily: [], byClient: {}, byType: {} };
+  const activeInd = meta.industries.filter((x) => x.week).length;
+  const kpis = el(
+    'div',
+    { class: 'kpis' },
+    kpi('近 7 天情報', ov.total, '則', [el('span', { class: 'delta' }, '近 14 天每日則數'), sparkline(ov.daily.map((x) => x.n))]),
+    kpi('重要性高', ov.high, '則', el('span', { class: 'delta' }, '法說、營收、政策、合作或點名客戶')),
+    kpi('重點客戶相關', ov.withClient, '則', el('span', { class: 'delta' }, `${Object.keys(ov.byClient).length} 家客戶有新動態`)),
+    kpi('有動態的產業', activeInd, `／${meta.industries.length}`, el('span', { class: 'delta' }, '近 7 天至少一則'))
+  );
+  const indRows = [...meta.industries].sort((a, b) => b.week - a.week);
+  const indList = barList(
+    indRows.map((x) => ({ label: x.name, value: x.week, parts: [['var(--c-ink)', x.high, '重要性高'], ['var(--c-line-strong)', x.week - x.high, '一般']] })),
+    { unit: '則' }
+  );
+  // 點產業列就套用篩選，再點一次取消
+  [...indList.children].forEach((li, i) => {
+    li.style.cursor = 'pointer';
+    li.tabIndex = 0;
+    li.setAttribute('role', 'button');
+    li.setAttribute('aria-label', `只看${indRows[i].name}`);
+    const pickInd = () => {
+      f.industry = f.industry === indRows[i].name ? '' : indRows[i].name;
+      fInd.value = f.industry;
+      load();
+    };
+    li.addEventListener('click', pickInd);
+    li.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        pickInd();
+      }
+    });
+  });
+  const topClients = Object.entries(ov.byClient).sort((a, b) => b[1] - a[1]).slice(0, 8);
+  const clientList = topClients.length
+    ? barList(topClients.map(([name, n]) => ({ label: name, value: n, color: 'var(--c-accent)' })), { unit: '則' })
+    : el('p', { class: 'label' }, '近 7 天沒有重點客戶的新消息');
+  const typeLine = el('p', { class: 'label' }, ...Object.entries(ov.byType).flatMap(([t, n]) => [typeIcon(t), ` ${t} ${n}\u3000`]));
+  const overview = el(
+    'div',
+    {},
+    kpis,
+    el(
+      'div',
+      { class: 'grid' },
+      el('div', { class: 'span-8' }, card('近 7 天各產業', el('span', { class: 'label' }, '深色為重要性高，點產業可篩選'), indList, typeLine)),
+      el('div', { class: 'span-4' }, card('重點客戶動態', el('span', { class: 'label' }, '近 7 天'), clientList))
+    )
+  );
+
+  await load();
+  return el('div', {}, overview, el('div', { class: 'filters' }, dayBar, fInd, fQ, count), extraBox, holder);
 }

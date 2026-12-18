@@ -120,6 +120,38 @@ export class RadarDB {
     return results;
   }
 
+  /** 總覽：近 days 天每日則數、高重要性則數、客戶相關則數與各客戶則數、各類型則數 */
+  async overview(days = 14, weekDays = 7) {
+    const since = new Date(Date.now() + 8 * 3600e3 - days * 86400e3).toISOString().slice(0, 10);
+    const week = new Date(Date.now() + 8 * 3600e3 - weekDays * 86400e3).toISOString().slice(0, 10);
+    const { results } = await this.d1
+      .prepare("SELECT COALESCE(date, substr(first_seen, 1, 10)) AS d, importance, clients, type FROM radar_items WHERE COALESCE(date, substr(first_seen, 1, 10)) >= ? LIMIT 5000")
+      .bind(since)
+      .all();
+    const daily = {};
+    const byClient = {};
+    const byType = {};
+    let total = 0;
+    let high = 0;
+    let withClient = 0;
+    for (const r of results) {
+      daily[r.d] = (daily[r.d] || 0) + 1;
+      if (r.d < week) continue;
+      total += 1;
+      if (r.importance === '高') high += 1;
+      const cs = J(r.clients, []);
+      if (cs.length) withClient += 1;
+      for (const c of cs) byClient[c] = (byClient[c] || 0) + 1;
+      byType[r.type] = (byType[r.type] || 0) + 1;
+    }
+    const series = [];
+    for (let i = days - 1; i >= 0; i--) {
+      const d = new Date(Date.now() + 8 * 3600e3 - i * 86400e3).toISOString().slice(0, 10);
+      series.push({ date: d, n: daily[d] || 0 });
+    }
+    return { total, high, withClient, daily: series, byClient, byType };
+  }
+
   async sourceStats() {
     const { results } = await this.d1
       .prepare('SELECT source_id, COUNT(*) AS n, MAX(date) AS latest, MAX(first_seen) AS last_seen FROM radar_items GROUP BY source_id')

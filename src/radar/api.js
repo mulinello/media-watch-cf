@@ -41,8 +41,9 @@ export async function radarApi(req, env, url, { json, readJson }) {
   // 篩選選項與涵蓋狀態：九產業、重點客戶、來源與各自最新收錄
   if (p === '/api/radar/meta' && m === 'GET') {
     const cfg = await radarConfig(db);
-    const [coverage, srcStats, last, aiToday] = await Promise.all([
+    const [coverage, overview, srcStats, last, aiToday] = await Promise.all([
       rdb.coverage(7),
+      rdb.overview(14, 7),
       rdb.sourceStats(),
       db.getState('radar:lastStart'),
       db.getState(`radar:ai:${new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 10)}`),
@@ -55,6 +56,7 @@ export async function radarApi(req, env, url, { json, readJson }) {
       }),
       clients: cfg.clients.map((c) => ({ name: c.name, industry: c.industry })),
       sources: cfg.sources.map((s) => ({ id: s.id, name: s.name, kind: s.kind, industry: s.industry || '', enabled: !!s.enabled, note: s.note || '', url: s.url, total: byId[s.id]?.n || 0, latest: byId[s.id]?.latest || null })),
+      overview,
       lastRun: last,
       ai: { enabled: cfg.ai.enabled && !!env.AI, model: cfg.ai.model, usedToday: aiToday?.n || 0, dailyMax: cfg.ai.dailyMax },
     });
