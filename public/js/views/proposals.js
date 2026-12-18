@@ -3,9 +3,11 @@
 import { el, icon, empty, td, table, safeUrl } from '../dom.js';
 import { api, ApiError } from '../api.js';
 import { me } from '../me.js';
-import { openProposal, chip, STATUS, OPEN_STATUS, timeTw, clientDatalist, pipeline } from '../ui.js';
+import { openProposal, chip, STATUS, OPEN_STATUS, timeTw, clientDatalist, pipeline, toast } from '../ui.js';
+import { draggable, settle } from '../drag.js';
 
-let state = { status: 'open', q: '', industry: '' };
+let state = { status: 'open', q: '', industry: '', view: 'board' };
+const BOARD = ['idea', 'researching', 'pitched', 'won', 'lost', 'dropped'];
 
 export default async function proposals({ go }) {
   const [list, users] = await Promise.all([api('/api/proposals'), api('/api/assignments').then((a) => a.users || [], (e) => (e instanceof ApiError && e.status !== 404 ? Promise.reject(e) : []))]);
@@ -31,7 +33,65 @@ export default async function proposals({ go }) {
   const ind = el('select', { 'aria-label': '產業' }, el('option', { value: '' }, '全部產業'), ...industries.map((i) => el('option', { value: i, selected: i === state.industry ? true : null }, i)));
   ind.addEventListener('change', () => ((state.industry = ind.value), draw()));
 
+  const viewSeg = el('div', { class: 'seg', role: 'group', 'aria-label': '顯示方式' });
+  const drawView = () =>
+    viewSeg.replaceChildren(
+      ...[['board', '看板'], ['list', '清單']].map(([k, t]) => el('button', { type: 'button', 'aria-pressed': String(state.view === k), onclick: () => ((state.view = k), drawView(), draw()) }, t))
+    );
+
+  // 看板：拖卡片到另一欄就改進度；手指長按卡片再拖，鍵盤用左右鍵
+  async function move(p, status, card) {
+    const from = card.getBoundingClientRect();
+    const old = p.status;
+    p.status = status;
+    draw();
+    settle(box.querySelector(`[data-pid="${p.id}"]`), from);
+    try {
+      await api('/api/proposals', { id: p.id, title: p.title, client: p.client || '', industry: p.industry || '', angle: p.angle || '', next_step: p.next_step || '', status, due: p.due || null, sources: p.sources || [] });
+      toast(`「${p.title}」移到${STATUS[status]}`);
+    } catch (e) {
+      p.status = old;
+      draw();
+      toast(`沒有存到：${e.message}`);
+    }
+  }
+  function board(rows) {
+    return el(
+      'div',
+      { class: 'board' },
+      ...BOARD.map((k) => {
+        const items = rows.filter((p) => p.status === k);
+        return el(
+          'section',
+          { class: `col col-${k}`, 'data-drop': k, 'aria-label': `${STATUS[k]} ${items.length} 件` },
+          el('header', {}, el('span', {}, STATUS[k]), el('span', { class: 'num' }, String(items.length))),
+          ...items.map((p) => {
+            const c = el(
+              'article',
+              { class: 'pcard', 'data-pid': String(p.id), 'aria-label': `${p.title}，${STATUS[p.status]}；左右鍵改進度` },
+              el('strong', {}, p.title),
+              p.client ? el('a', { href: `#clients/${encodeURIComponent(p.client)}` }, p.client) : null,
+              p.next_step ? el('span', { class: 'label' }, `下一步：${p.next_step}`) : null,
+              el('span', { class: 'pc-foot' }, p.due ? el('span', { class: `num${OPEN_STATUS.includes(p.status) && Date.parse(p.due) < Date.now() - 86400e3 ? ' late' : ''}` }, p.due.slice(5).replace('-', '/')) : el('span'), el('span', { class: 'label' }, who(p.owner)))
+            );
+            c.addEventListener('click', () => !c.dataset.justDragged && openProposal(p, refresh));
+            c.addEventListener('keydown', (e) => e.key === 'Enter' && openProposal(p, refresh));
+            draggable(c, { onDrop: (z) => move(p, z, c), current: () => p.status, order: BOARD });
+            return c;
+          }),
+          items.length ? null : el('p', { class: 'col-empty label' }, '拖到這裡')
+        );
+      })
+    );
+  }
+
   function draw() {
+    seg.hidden = state.view === 'board';
+    if (state.view === 'board') {
+      const rows = list.filter((p) => (!state.industry || p.industry === state.industry) && (!state.q || [p.title, p.client, p.angle, p.next_step].some((x) => (x || '').includes(state.q))));
+      box.replaceChildren(list.length ? el('div', {}, el('p', { class: 'label board-hint' }, '把卡片拖到其他欄就會更新進度；手機請長按卡片再拖，也可以點卡片直接編輯。'), board(rows)) : empty('還沒有提案', '按「新增提案」，或在客戶頁、搜尋結果把文章加入提案。'));
+      return;
+    }
     const f = STATUS_GROUPS.find(([k]) => k === state.status)[2];
     const rows = list.filter((p) => f(p) && (!state.industry || p.industry === state.industry) && (!state.q || [p.title, p.client, p.angle, p.next_step].some((x) => (x || '').includes(state.q))));
     if (!list.length) {
@@ -43,6 +103,7 @@ export default async function proposals({ go }) {
       return;
     }
     box.replaceChildren(
+      pipeline(list),
       table(
         ['進度', '題目', '客戶', '下一步', '預計', ''],
         rows.map((p) =>
@@ -78,12 +139,12 @@ export default async function proposals({ go }) {
     );
   }
   drawSeg();
+  drawView();
   draw();
   return el(
     'div',
     {},
-    list.length ? pipeline(list) : null,
-    el('div', { class: 'filters' }, seg, ind, q, el('span', { class: 'spacer' }), el('button', { type: 'button', class: 'btn primary', onclick: () => openProposal({}, refresh) }, icon('plus'), '新增提案')),
+    el('div', { class: 'filters' }, viewSeg, seg, ind, q, el('span', { class: 'spacer' }), el('button', { type: 'button', class: 'btn primary', onclick: () => openProposal({}, refresh) }, icon('plus'), '新增提案')),
     box
   );
 }

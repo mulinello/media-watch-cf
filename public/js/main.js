@@ -136,7 +136,7 @@ export async function render() {
   try {
     const view = await load((t || s).mod);
     const node = view ? await view({ go, refreshNav, store, param }) : building(title);
-    if (my === seq) main.replaceChildren(...head, t ? el('div', { class: 'tab-body' }, node) : node);
+    if (my === seq) main.replaceChildren(...head, t ? el('div', { class: 'tab-body view-enter' }, node) : (node.classList?.add('view-enter'), node));
   } catch (e) {
     if (my !== seq) return;
     if (e instanceof ApiError && e.status === 404) main.replaceChildren(...head, building(title)); // 後端端點尚未上線
@@ -187,6 +187,29 @@ function measureTopbar() {
   document.documentElement.style.setProperty('--topbar-h', `${$('#topbar').offsetHeight || 56}px`);
 }
 
+// 手機上左右滑動切換同一區的子頁（拖曳中、圖表與表格內不觸發）
+function initSwipe() {
+  let x0 = 0;
+  let y0 = 0;
+  let ok = false;
+  const main = $('#main');
+  main.addEventListener('touchstart', (e) => {
+    ok = e.touches.length === 1 && !e.target.closest('.heat, .board, .matrix, .gantt, input, textarea, select, dialog');
+    x0 = e.touches[0].clientX;
+    y0 = e.touches[0].clientY;
+  }, { passive: true });
+  main.addEventListener('touchend', (e) => {
+    if (!ok || document.body.classList.contains('dragging')) return;
+    const dx = e.changedTouches[0].clientX - x0;
+    const dy = e.changedTouches[0].clientY - y0;
+    if (Math.abs(dx) < 80 || Math.abs(dx) < Math.abs(dy) * 2) return;
+    const tabs = [...main.querySelectorAll('.subnav a')];
+    const i = tabs.findIndex((a) => a.getAttribute('aria-current') === 'page');
+    const next = tabs[i + (dx < 0 ? 1 : -1)];
+    if (i >= 0 && next) location.hash = next.getAttribute('href');
+  }, { passive: true });
+}
+
 function initMenu() {
   const b = $('#menuBtn');
   b.append(icon('menu'));
@@ -211,6 +234,7 @@ async function initUser() {
 $('#day').textContent = new Date().toLocaleDateString('zh-TW', { timeZone: 'Asia/Taipei' });
 initScale();
 initMenu();
+initSwipe();
 measureTopbar();
 window.addEventListener('resize', measureTopbar);
 window.addEventListener('hashchange', render);
