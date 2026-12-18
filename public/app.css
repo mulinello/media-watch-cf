@@ -471,3 +471,12 @@ textarea.field { padding: var(--sp-2); line-height: var(--lh); resize: vertical;
 .desk-back { display: none; margin-bottom: var(--sp-2); }
 @media (max-width: 767px) { .desk-back { display: inline-block; } }
 .news li { display: block; }
+/* 收合區塊：非必看的資訊預設收起 */
+.fold { margin-bottom: var(--sp-4); }
+.fold > summary { cursor: pointer; padding: var(--sp-2) 0; color: var(--c-ink); font-weight: 700; border-top: 1px solid var(--c-line); }
+.fold > summary .label { font-weight: 400; }
+.fold[open] > summary { margin-bottom: var(--sp-3); }
+.card .fold { margin: var(--sp-2) 0 0; }
+.card .fold > summary { font-weight: 400; color: var(--c-muted); font-size: var(--text-label); border-top: 0; padding: 0; }
+.row-more { margin-top: 2px; }
+.row-more > summary { cursor: pointer; font-size: var(--text-label); color: var(--c-muted); }

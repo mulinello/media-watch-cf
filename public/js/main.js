@@ -13,7 +13,6 @@ const SECTIONS = [
   {
     key: 'clients',
     label: '客戶',
-    sub: '一家客戶一頁：拜訪筆記、提案、競媒廣編與檔期。',
     tabs: [
       { key: 'desk', label: '客戶', mod: './views/clientdesk.js' },
       { key: 'advertisers', label: '廣告主帳本', mod: './views/advertisers.js' },
@@ -22,7 +21,6 @@ const SECTIONS = [
   {
     key: 'market',
     label: '市場',
-    sub: '看大盤：產業新聞、各家競媒廣編量與產業分布。',
     tabs: [
       { key: 'industry', label: '產業雷達', mod: './views/radar.js' },
       { key: 'stats', label: '競媒統計', mod: './views/stats.js' },
@@ -32,7 +30,6 @@ const SECTIONS = [
   {
     key: 'proposals',
     label: '提案',
-    sub: '提案機會與進度；收藏的文章可當提案佐證。',
     tabs: [
       { key: 'board', label: '提案機會', mod: './views/proposals.js' },
       { key: 'saved', label: '已收藏', mod: './views/saved.js' },
@@ -41,7 +38,6 @@ const SECTIONS = [
   {
     key: 'admin',
     label: '管理',
-    sub: '指派、使用狀況與帳號，以及雷達的作者、客戶名單與執行紀錄。',
     tabs: [
       { key: 'assign', label: '客戶 × 業務', mod: './views/assign.js', need: 'vp' },
       { key: 'usage', label: '使用狀況', mod: './views/usage.js', need: 'vp' },
@@ -126,7 +122,7 @@ export async function render() {
   const title = t ? t.label : labelOf(s);
   document.title = `${title}｜競媒廣編雷達`;
   const main = $('#main');
-  const head = t ? [el('div', { class: 'section-head' }, el('h2', {}, labelOf(s)), el('p', { class: 'label' }, s.sub)), subTabs(s, t.key)] : [];
+  const head = t ? [el('div', { class: 'section-head' }, el('h2', {}, labelOf(s))), subTabs(s, t.key)] : [];
   main.replaceChildren(...head, skeleton());
   const t0 = Date.now();
   const timer = setInterval(() => {

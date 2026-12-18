@@ -88,14 +88,14 @@ function clientNews(r, mine, go) {
 export default async function home(ctx) {
   const [asg, props, dash] = await Promise.all([optional('/api/assignments'), optional('/api/proposals'), today(ctx)]);
   const names = asg ? asg.clients.slice(0, 50).map((c) => c.name) : [];
-  const news = names.length ? await optional(`/api/radar/items?clients=${encodeURIComponent(names.join(','))}&days=7&limit=8`).catch((e) => (console.warn('產業新聞取不到', e), null)) : null;
+  const news = names.length ? await optional(`/api/radar/items?clients=${encodeURIComponent(names.join(','))}&days=7&limit=5`).catch((e) => (console.warn('產業新聞取不到', e), null)) : null;
   const blocks = [asg ? myClients(asg, ctx.go) : null, props ? dueSoon(props, ctx.go) : null].filter(Boolean);
   if (!blocks.length) return dash;
   return el(
     'div',
     {},
     el('div', { class: 'grid home-top' }, ...blocks.map((b) => el('div', { class: blocks.length === 2 ? 'span-6' : 'span-12' }, b))),
-    news ? el('div', { class: 'grid home-top' }, el('div', { class: 'span-12' }, clientNews(news, asg.scope === 'mine', ctx.go))) : null,
+    news?.items?.length ? el('div', { class: 'grid home-top' }, el('div', { class: 'span-12' }, clientNews(news, asg.scope === 'mine', ctx.go))) : null,
     dash
   );
 }

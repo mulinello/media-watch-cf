@@ -44,7 +44,7 @@ export default async function proposals({ go }) {
     }
     box.replaceChildren(
       table(
-        ['進度', '題目', '客戶', '下一步', '預計', '負責', '更新', ''],
+        ['進度', '題目', '客戶', '下一步', '預計', ''],
         rows.map((p) =>
           el(
             'tr',
@@ -56,16 +56,21 @@ export default async function proposals({ go }) {
                 'span',
                 {},
                 p.title,
-                p.angle ? el('span', { class: 'why' }, p.angle) : null,
-                p.sources?.length ? el('span', { class: 'why' }, '來源：', ...p.sources.slice(0, 3).flatMap((s, i) => [i ? '、' : '', el('a', { href: safeUrl(s.url), target: '_blank', rel: 'noopener noreferrer' }, s.title || '原文')])) : null
+                // 切入理由、來源、負責人、更新時間：需要時展開
+                el(
+                  'details',
+                  { class: 'row-more' },
+                  el('summary', {}, '詳情'),
+                  p.angle ? el('span', { class: 'why' }, `切入理由：${p.angle}`) : null,
+                  p.sources?.length ? el('span', { class: 'why' }, '來源：', ...p.sources.slice(0, 3).flatMap((s, i) => [i ? '、' : '', el('a', { href: safeUrl(s.url), target: '_blank', rel: 'noopener noreferrer' }, s.title || '原文')])) : null,
+                  el('span', { class: 'why' }, `負責 ${who(p.owner)} · 更新 ${timeTw(p.updated_at)}`)
+                )
               ),
               'title'
             ),
             td('客戶', p.client ? el('a', { href: `#clients/${encodeURIComponent(p.client)}` }, p.client) : '', 'nowrap'),
             td('下一步', p.next_step || ''),
             td('預計', el('span', { class: 'num' }, p.due || '—'), 'nowrap'),
-            td('負責', who(p.owner), 'nowrap'),
-            td('更新', el('span', { class: 'num' }, timeTw(p.updated_at)), 'nowrap'),
             td('', el('button', { type: 'button', class: 'btn', onclick: () => openProposal(p, refresh) }, '編輯'), 'actions')
           )
         )

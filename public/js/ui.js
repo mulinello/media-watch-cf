@@ -3,6 +3,25 @@ import { el, icon, safeUrl } from './dom.js';
 import { api } from './api.js';
 import { me } from './me.js';
 
+/** 收合區塊：非必看的資訊預設收起，展開狀態記在本機，下次照使用者習慣 */
+export function fold(key, title, ...kids) {
+  let open = false;
+  try {
+    open = localStorage.getItem(`mw-fold-${key}`) === '1';
+  } catch {
+    open = false;
+  }
+  const d = el('details', { class: 'fold', open: open || null }, el('summary', {}, title), ...kids);
+  d.addEventListener('toggle', () => {
+    try {
+      localStorage.setItem(`mw-fold-${key}`, d.open ? '1' : '0');
+    } catch {
+      // 存不了只影響下次預設
+    }
+  });
+  return d;
+}
+
 export const chip = (text, cls = '') => el('span', { class: `chip ${cls}`.trim() }, text);
 
 /** 畫面下方短暫提示 */

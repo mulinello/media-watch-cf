@@ -1,7 +1,8 @@
-// 首頁（總覽）：KPI、每日廣編趨勢、今天要處理、各家分布、廣告主排行、產業分布、五家今日狀態
+// 首頁（總覽）：KPI、今天要處理一定顯示；趨勢、廣告主、產業、檔期、五家今日狀態收在可展開區塊
 import { el, td, table, safeUrl, icon } from '../dom.js';
 import { api } from '../api.js';
 import { heatmap, dotMatrix, gantt, legend, barList, sparkline, countUp } from '../charts.js';
+import { fold } from '../ui.js';
 
 const RANGES = [7, 30, 90];
 let days = 30;
@@ -187,12 +188,11 @@ export default async function today({ go, refreshNav, store }) {
     'div',
     { class: 'dash' },
     el('div', { class: 'dash-head' }, el('h2', {}, '總覽'), el('span', { class: 'label' }, `${r.from.replace(/-/g, '/')}–${r.to.replace(/-/g, '/')}，依刊出日`), el('span', { class: 'spacer' }), seg),
-    note,
     kpis,
-    el('div', { class: 'grid' }, el('div', { class: 'span-8' }, trend), el('div', { class: 'span-4' }, todo)),
-    el('div', { class: 'grid' }, el('div', { class: 'span-8' }, advCard), el('div', { class: 'span-4' }, indCard)),
-    ganttCard,
-    status,
-    fresh.length ? card('今日新增的確定廣編', null, table(['媒體', '標題', '客戶'], fresh)) : null
+    todo,
+    // 圖表、抓取狀態、今日清單預設收起，需要時展開
+    fold('dash-charts', '走勢、廣告主與檔期', note, el('div', { class: 'grid' }, el('div', { class: 'span-8' }, trend), el('div', { class: 'span-4' }, indCard)), advCard, ganttCard),
+    fresh.length ? fold('dash-fresh', `今日新增的確定廣編 ${fresh.length} 篇`, card('今日新增的確定廣編', null, table(['媒體', '標題', '客戶'], fresh))) : null,
+    fold('dash-status', '五家抓取狀態', status)
   );
 }

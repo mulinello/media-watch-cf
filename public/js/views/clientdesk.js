@@ -4,7 +4,7 @@
 import { el, icon, empty, safeUrl, fmtDate, tag, td, table } from '../dom.js';
 import { api } from '../api.js';
 import { me, can } from '../me.js';
-import { openProposal, chip, STATUS, toast, clientDatalist, timeTw, select, input, field, textarea, dialog } from '../ui.js';
+import { openProposal, chip, STATUS, toast, clientDatalist, timeTw, select, input, field, textarea, dialog, fold } from '../ui.js';
 
 export const TIER = { key: '重點', prospect: '潛在', review: '待核對' };
 const nameOf = (users, email) => users.find((u) => u.email === email)?.name || email;
@@ -19,7 +19,7 @@ const store = (k, v) => {
 };
 
 export default async function clientdesk({ param, go }) {
-  const [asg, counts] = await Promise.all([api('/api/assignments'), api('/api/notes')]);
+  const asg = await api('/api/assignments');
   const users = asg.users || [];
   clientDatalist(asg.clients.map((c) => c.name));
   let tier = store('mw-desk-tier') ?? (asg.scope === 'mine' ? '' : 'key');
@@ -63,8 +63,9 @@ export default async function clientdesk({ param, go }) {
           { class: 'grp-body', hidden: isOpen ? null : true },
           ...cs.map((c) => {
             const lead = c.assignees?.find((x) => x.role === 'lead');
-            const meta = [TIER[c.tier], lead ? `主責 ${nameOf(users, lead.email)}` : asg.scope !== 'mine' ? '未指派' : '', counts[c.name] ? `筆記 ${counts[c.name]}` : '', c.ads90 ? `廣編 ${c.ads90}` : ''].filter(Boolean).join(' · ');
-            return el('li', {}, el('a', { href: `#clients/${encodeURIComponent(c.name)}`, 'aria-current': c.name === param ? 'page' : null }, el('span', { class: 'c-name' }, c.name), el('span', { class: 'label' }, meta)));
+            // 清單只留一行重點：有廣編就顯示篇數，主管另外看主責
+            const meta = [c.ads90 ? `近 90 天廣編 ${c.ads90}` : '', asg.scope !== 'mine' ? (lead ? nameOf(users, lead.email) : '未指派') : ''].filter(Boolean).join(' · ');
+            return el('li', {}, el('a', { href: `#clients/${encodeURIComponent(c.name)}`, 'aria-current': c.name === param ? 'page' : null }, el('span', { class: 'c-name' }, c.name), meta ? el('span', { class: 'label' }, meta) : null));
           })
         );
         head.addEventListener('click', () => {
@@ -90,7 +91,7 @@ export default async function clientdesk({ param, go }) {
   return el(
     'div',
     { class: param ? 'desk has-detail' : 'desk' },
-    el('aside', { class: 'desk-side' }, el('p', { class: 'label' }, scopeText), el('div', { class: 'filters' }, qIn), el('div', { class: 'filters' }, tierSeg, addBtn), list),
+    el('aside', { class: 'desk-side', title: scopeText }, el('div', { class: 'filters' }, qIn), el('div', { class: 'filters' }, tierSeg, addBtn), list),
     detail
   );
 }
@@ -127,15 +128,18 @@ async function loadDetail(name, box, users, refresh) {
   const head = el(
     'div',
     { class: 'card-h' },
-    el('div', { class: 'desk-title' }, el('span', { class: 'label' }, [c.industry, c.inList ? '雷達判定名單內' : '雷達名單外'].filter(Boolean).join(' · ')), el('h3', {}, name), c.aliases?.length ? el('span', { class: 'label' }, `別名：${c.aliases.join('、')}`) : null),
+    el('div', { class: 'desk-title' }, c.industry ? el('span', { class: 'label' }, c.industry) : null, el('h3', {}, name)),
     el('div', { class: 'card-tools' }, tierSel, el('a', { class: 'btn', href: `#search/${encodeURIComponent(name)}` }, icon('search'), '搜尋競媒'), el('button', { type: 'button', class: 'btn primary', onclick: () => openProposal({ client: name, industry: c.industry || '' }, refresh) }, icon('plus'), '新增提案'))
   );
-  const assignees = el(
-    'p',
-    { class: 'label' },
+  // 負責業務、別名、是否在雷達判定名單：不常需要，收起
+  const assignees = fold(
+    'desk-info',
+    '客戶資料',
+    el('p', { class: 'label' }, c.inList ? '在雷達判定名單內' : '不在雷達判定名單，競媒廣編只比對作者欄的機構名', c.aliases?.length ? `；別名：${c.aliases.join('、')}` : ''),
+    el('p', { class: 'label' },
     '負責業務：',
     c.assignees?.length ? c.assignees.map((a) => `${nameOf(users, a.email)}（${a.role === 'lead' ? '主責' : '協同'}）`).join('、') : '未指派',
-    can('vp') ? [' ', el('a', { href: '#admin/assign' }, '調整指派')] : null
+    can('vp') ? [' ', el('a', { href: '#admin/assign' }, '調整指派')] : null)
   );
 
   const panes = [
@@ -194,16 +198,15 @@ async function loadDetail(name, box, users, refresh) {
       pane.replaceChildren(
         c.proposals.length
           ? table(
-              ['進度', '題目', '下一步', '預計', '建立者', ''],
+              ['進度', '題目', '下一步', '預計', ''],
               c.proposals.map((p) =>
                 el(
                   'tr',
                   {},
                   td('進度', chip(STATUS[p.status] || p.status), 'nowrap'),
-                  td('題目', el('span', {}, p.title, p.angle ? el('span', { class: 'why' }, p.angle) : null), 'title'),
+                  td('題目', p.title, 'title'),
                   td('下一步', p.next_step || ''),
                   td('預計', el('span', { class: 'num' }, p.due || '—'), 'nowrap'),
-                  td('建立者', nameOf(users, p.owner), 'nowrap'),
                   td('', el('button', { type: 'button', class: 'btn', onclick: () => openProposal(p, refresh) }, '編輯'), 'actions')
                 )
               )
