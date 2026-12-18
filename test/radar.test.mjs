@@ -53,6 +53,7 @@ test('列表頁：玉山同一篇不同 p 參數視為同一篇；標題去掉�
 
 test('canonical 去追蹤碼', () => {
   assert.equal(canonical('https://a.tw/x?utm_source=fb&id=1#top'), 'https://a.tw/x?id=1');
+  assert.equal(canonical('http://www.moea.gov.tw/a?x=1'), 'https://www.moea.gov.tw/a?x=1', 'http 連結改走 https');
 });
 
 test('文章頁：標題、日期、內文從 article 取，略過 script 與選單', () => {

@@ -50,6 +50,8 @@ export function parseFeed(xml) {
 export function canonical(url, keepParams) {
   const u = new URL(url);
   u.hash = '';
+  // 政府 RSS 常給 http 連結；一律改走 https（politeFetch 只允許 https）
+  if (u.protocol === 'http:') u.protocol = 'https:';
   if (keepParams) {
     const keep = new URLSearchParams();
     for (const k of keepParams) if (u.searchParams.has(k)) keep.set(k, u.searchParams.get(k));
