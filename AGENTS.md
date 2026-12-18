@@ -14,6 +14,7 @@ cron 01:00 UTC ─► 佇列 discover（每家一則）─► sources/*.discover
 佇列 fetch ─► sources/*.fetch() 讀到作者欄；作者不認得才續讀內文 ─► classify() ─► D1 articles＋ledger（廣告主帳本）
 佇列 reclassify ─► 每批 25 篇全庫重判（客戶名單存檔或手動觸發）
 cron 04:00 UTC ─► report.finalize()：自動歸類常見作者、清過期資料、日報、LINE
+cron 00:30 UTC ─► 產業雷達 radar-discover（每個來源一則）─► radar-fetch：讀文章頁、規則判定、Workers AI 摘要 ─► D1 radar_items
 HTTP /api/* ─► auth.js（Cloudflare Access 或 ADMIN_TOKEN）─► index.js 路由
 ```
 
@@ -28,6 +29,7 @@ HTTP /api/* ─► auth.js（Cloudflare Access 或 ADMIN_TOKEN）─► index.js
 | `src/pipeline.js` | 佇列流程與設定覆寫（D1 `state.settings` 可蓋過 `config/settings.json`） |
 | `src/db.js` | D1 存取，全部參數綁定。`ledger` 表永久保存（不隨文章 45 天刪除） |
 | `src/report.js` | 收尾、日報、`healthIssues()` 健康檢查（清單 0 篇、批次未完成、失敗率、連續無收錄） |
+| `src/radar/` | 產業雷達：`parse.js`（RSS、列表頁、文章頁）、`match.js`（客戶、產業、重要性，規則決定）、`ai.js`（Workers AI 摘要與保底）、`pipeline.js`、`api.js`（/api/radar/*）。來源、產業關鍵字、重點客戶、AI 上限在 `config/radar.json`，D1 `state.radar:settings` 可覆寫 |
 | `src/auth.js`、`src/validate.js` | 存取控制與輸入驗證 |
 | `public/` | 儀表板（純 JS 模組，無框架）。導覽六區與子頁在 `public/js/main.js` 的 `SECTIONS`，頁面模組動態載入，模組或端點未上線時顯示建置中。色彩字級只寫在 `tokens.css`；各分頁在 `public/js/views/`。設計檔在 Figma，節點對照與改稿規則見 `docs/設計檔對照.md` |
 
@@ -39,6 +41,7 @@ HTTP /api/* ─► auth.js（Cloudflare Access 或 ADMIN_TOKEN）─► index.js
 4. 所有寫入儀表板的外來文字用 `textContent`，不可用 `innerHTML`。樣式不得硬寫色值；手機（≤767）表格改卡片，任何寬度不得橫向捲動；沒有後端端點的按鈕不放上畫面。
 4-1. 儀表板只接受 Cloudflare Access（Google 登入）；不要為了方便加任何繞過登入的開關。本機開發用的 DEV_AUTH_EMAIL 只在 localhost 生效。
 5. 改判定規則要同步加測試到 `test/classify.test.mjs`；改到「開頁才拿得到的欄位」時，既有資料需要重判（作者歸類 API 會自動重判該作者）。
+5-1. 產業雷達只收官方或已確認可用的公開來源；新增來源要先看 robots.txt 與使用條款（中央社 RSS 限非商業使用，未授權前不啟用）。客戶由規則比對，不讓 AI 認客戶；AI 每日上限 `ai.dailyMax`，摘要完成即清掉內文節錄。
 6. 不把 `config/clients.json`、D1 匯出檔或 `/api/data` 整包讀進 AI 對話。要了解現況，呼叫 `GET /api/summary`（50 行以內純文字）。
 
 ## 指令
