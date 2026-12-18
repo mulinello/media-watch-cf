@@ -41,7 +41,8 @@ const PAGE = 100;
 const DAYS = [7, 30, 90];
 
 export default async function radar(ctx = {}) {
-  const meta = await api('/api/radar/meta');
+  // 拖放：有共用的 drag.js（Pointer Events，滑鼠與手指長按都能拖到「加入提案」）就用它，沒有就退回 HTML5 拖放
+  const [meta, dragMod] = await Promise.all([api('/api/radar/meta'), import('../drag.js').catch(() => null)]);
   const init = new URLSearchParams(ctx.param || '');
   const f = {
     industry: init.get('industry') || '',
@@ -151,14 +152,18 @@ export default async function radar(ctx = {}) {
         toggle(it, more, tr);
       });
       tr.style.cursor = 'pointer';
-      // 拖放：桌機可把情報拖到提案等放置區
-      tr.draggable = true;
-      tr.addEventListener('dragstart', (e) => {
-        e.dataTransfer.effectAllowed = 'copy';
-        e.dataTransfer.setData(RADAR_DRAG_TYPE, JSON.stringify({ id: it.id, title: it.title, url: it.url, clients: it.clients, industry: it.industry, topic: it.topic, date: it.date }));
-        e.dataTransfer.setData('text/uri-list', it.url);
-        e.dataTransfer.setData('text/plain', `${it.title}\n${it.url}`);
-      });
+      // 拖放：把情報拖到「加入提案」，帶入標題、客戶、產業、切角與來源
+      const proposal = () => ({ title: it.topic || it.title, client: it.clients?.[0] || '', industry: it.industry || '', angle: it.angle || '', sources: [{ title: it.title, url: it.url }] });
+      if (dragMod?.draggable) dragMod.draggable(tr, { label: it.title, payload: proposal });
+      else {
+        tr.draggable = true;
+        tr.addEventListener('dragstart', (e) => {
+          e.dataTransfer.effectAllowed = 'copy';
+          e.dataTransfer.setData(RADAR_DRAG_TYPE, JSON.stringify({ id: it.id, date: it.date, ...proposal() }));
+          e.dataTransfer.setData('text/uri-list', it.url);
+          e.dataTransfer.setData('text/plain', `${it.title}\n${it.url}`);
+        });
+      }
       return tr;
     });
     const moreBtn = data.total > data.items.length ? el('button', { type: 'button', class: 'btn more', onclick: () => ((shown += PAGE), load()) }, `再顯示 ${Math.min(PAGE, data.total - data.items.length)} 則`) : null;
