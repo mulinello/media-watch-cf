@@ -72,13 +72,17 @@ async function teamApi(req, env, url, a, db) {
   if (p === '/api/users' && m === 'GET') {
     const [users, depts, scope] = await Promise.all([db.listUsers(), db.departments(), scopeOf(a, db)]);
     // 管理員看完整資料；其他人只看得到所轄範圍內同仁的名字、角色、部門（指派客戶用）
-    const list = can(a, 'admin') ? users : users.filter((u) => u.status === 'active' && (!scope || scope.includes(u.email))).map(({ email, name, role, dept }) => ({ email, name, role, dept }));
-    return json({ users: list, departments: depts });
+    // 總經理、副總經理管理所轄業務（含停用的），所以給完整欄位；業務只看得到自己
+    const list = can(a, 'admin') ? users : can(a, 'vp') ? users.filter((u) => !scope || scope.includes(u.email)) : users.filter((u) => u.email === me).map(({ email, name, role, dept }) => ({ email, name, role, dept }));
+    return json({ users: list, departments: depts, canManage: can(a, 'admin') ? 'all' : can(a, 'vp') ? 'sales' : null, dept: a.dept || null });
   }
   if (p === '/api/users' && m === 'POST') {
-    if (!can(a, 'admin')) return forbid('admin');
+    // 管理員管全部帳號；總經理、副總經理只能新增或調整「業務」，副總經理限本部門
+    if (!can(a, 'vp')) return forbid('vp');
+    const admin = can(a, 'admin');
     const b = await readJson(req);
     if (b.addDepartment) {
+      if (!admin) return forbid('admin');
       const d = clean(b.addDepartment, 20);
       if (!d) return json({ error: '部門名稱不可空白' }, 400);
       await db.addDepartment(d);
@@ -97,11 +101,16 @@ async function teamApi(req, env, url, a, db) {
     const owners = String(env.ADMIN_EMAILS || '').toLowerCase().split(',').map((x) => x.trim());
     if (owners.includes(email) && (role !== 'admin' || status !== 'active')) return json({ error: '系統擁有者（ADMIN_EMAILS）不能降級或停用' }, 400);
     const before = await db.getUser(email);
+    if (!admin) {
+      if (role !== 'sales') return json({ error: '主管只能新增或調整業務帳號' }, 403);
+      if (before && before.role !== 'sales') return json({ error: '這個帳號不是業務，請找管理員調整' }, 403);
+      if (a.role === 'vp' && (dept !== a.dept || (before && before.dept !== a.dept))) return json({ error: `副總經理只能管理${a.dept || '本部門'}的業務` }, 403);
+    }
     if (before?.role === 'admin' && before.status === 'active' && (role !== 'admin' || status !== 'active') && (await db.countAdmins()) <= 1) return json({ error: '至少要保留一位管理員' }, 400);
     await db.putUser({ email, name: clean(b.name, 40), role, dept, status }, me);
     forgetUser(email);
     await db.audit(me, before ? 'user.update' : 'user.add', email, { role, dept, status, before: before && { role: before.role, dept: before.dept, status: before.status } });
-    return json({ ok: true, users: await db.listUsers() });
+    return json({ ok: true });
   }
   // 逐筆操作紀錄（行為＋時間）：只有管理者看得到；可依人、天數、只看異動篩選
   if (p === '/api/audit' && m === 'GET') {

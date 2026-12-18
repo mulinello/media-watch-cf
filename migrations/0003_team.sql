@@ -133,3 +133,25 @@ CREATE TABLE IF NOT EXISTS audit (
 );
 CREATE INDEX IF NOT EXISTS idx_audit_at ON audit (at);
 CREATE INDEX IF NOT EXISTS idx_audit_user_at ON audit (user_email, at);
+
+-- 示範組織（2026-12-18 Stephen 指示）：只有 Nomo 是真實業務，其餘業務與主管帳號為示範資料。
+-- 葉陶聖（整傳部總經理）、郭燕蓉（副總經理）是真實主管，email 尚未提供，先用佔位帳號；拿到真實 email 後在「帳號」頁新增並停用佔位帳號。
+-- 示範帳號一律 @example.com，無法登入；正式上線前在「帳號」頁停用即可。
+INSERT OR IGNORE INTO users (email, name, role, dept, status, created_at, created_by) VALUES
+  ('nomowho@gmail.com', 'Nomo', 'sales', '企整', 'active', '2026-12-18T00:00:00Z', 'seed'),
+  ('yeh.placeholder@example.com', '葉陶聖（整傳部總經理，待補 email）', 'gm', NULL, 'active', '2026-12-18T00:00:00Z', 'seed'),
+  ('kuo.placeholder@example.com', '郭燕蓉（副總經理，待補 email）', 'vp', '企整', 'active', '2026-12-18T00:00:00Z', 'seed'),
+  ('demo-vp@example.com', '示範副總（公傳）', 'vp', '公傳', 'active', '2026-12-18T00:00:00Z', 'seed'),
+  ('demo-s1@example.com', '示範業務甲', 'sales', '企整', 'active', '2026-12-18T00:00:00Z', 'seed'),
+  ('demo-s2@example.com', '示範業務乙', 'sales', '公傳', 'active', '2026-12-18T00:00:00Z', 'seed'),
+  ('demo-s3@example.com', '示範業務丙', 'sales', '公傳', 'active', '2026-12-18T00:00:00Z', 'seed');
+
+-- Nomo 的工作台（遠見業務情報戰情室）列出的重點與潛在客戶，主責都是 Nomo
+INSERT OR IGNORE INTO client_assign (client, user_email, role, assigned_by, assigned_at)
+  SELECT name, 'nomowho@gmail.com', 'lead', 'seed', '2026-12-18T00:00:00Z' FROM client_meta WHERE tier IN ('key', 'prospect') AND updated_by = 'seed';
+-- 示範：幾家客戶加上示範業務當協同，方便看總表效果
+INSERT OR IGNORE INTO client_assign (client, user_email, role, assigned_by, assigned_at) VALUES
+  ('國泰金控', 'demo-s1@example.com', 'support', 'seed', '2026-12-18T00:00:00Z'),
+  ('玉山金控', 'demo-s1@example.com', 'support', 'seed', '2026-12-18T00:00:00Z'),
+  ('淡江大學', 'demo-s2@example.com', 'support', 'seed', '2026-12-18T00:00:00Z'),
+  ('東吳大學', 'demo-s3@example.com', 'support', 'seed', '2026-12-18T00:00:00Z');

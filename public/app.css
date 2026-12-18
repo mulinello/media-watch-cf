@@ -439,3 +439,4 @@ details.fold > summary .label { font-weight: 400; }
 .filters details.fold[open] { flex-basis: 100%; }
 .filters details.fold > .filters { margin: var(--sp-2) 0 0; }
 @media (prefers-reduced-motion: reduce) { details.fold > summary::before { transition: none; } }
+td input[disabled], td select[disabled], .field[disabled] { background: var(--c-bg); color: var(--c-muted); cursor: not-allowed; }

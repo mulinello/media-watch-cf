@@ -11,10 +11,12 @@ const STATUS = { active: '啟用', disabled: '停用' };
 
 const post = (body) => api('/api/users', body);
 
-function roleSelect(value, label) {
-  return el('select', { class: 'field', 'aria-label': label }, ...ROLES.map((r) => el('option', { value: r, selected: r === value ? true : null }, ROLE_LABEL[r])));
+// 主管（總經理、副總經理）只能管理業務：角色固定為業務；副總經理的部門固定為本部門
+function roleSelect(value, label, roles = ROLES) {
+  return el('select', { class: 'field', 'aria-label': label, disabled: roles.length === 1 ? true : null }, ...roles.map((r) => el('option', { value: r, selected: r === value ? true : null }, ROLE_LABEL[r])));
 }
-function deptSelect(depts, value, label) {
+function deptSelect(depts, value, label, fixed = null) {
+  if (fixed) return el('select', { class: 'field', 'aria-label': label, disabled: true }, el('option', { value: fixed }, fixed));
   return el('select', { class: 'field', 'aria-label': label }, el('option', { value: '' }, '不分部門'), ...depts.map((d) => el('option', { value: d, selected: d === value ? true : null }, d)));
 }
 
@@ -26,16 +28,19 @@ export default async function team() {
 
 async function draw(root) {
   const go = () => draw(root);
-  const { users, departments } = await api('/api/users');
+  const { users, departments, canManage, dept: myDept } = await api('/api/users');
+  const admin = canManage === 'all';
+  const roles = admin ? ROLES : ['sales'];
+  const fixedDept = admin ? null : myDept; // 副總經理有部門；總經理沒有，可選部門
   const msg = el('div', { role: 'status', 'aria-live': 'polite' });
   const say = (text, kind = 'ok') => msg.replaceChildren(el('div', { class: `notice ${kind}` }, text));
 
   // ---- 新增同仁 ----
   const email = el('input', { type: 'email', class: 'field', placeholder: 'Google 帳號 email', 'aria-label': '新同仁 email', autocomplete: 'off', maxlength: '120' });
   const name = el('input', { type: 'text', class: 'field', placeholder: '姓名', 'aria-label': '新同仁姓名', maxlength: '40' });
-  const role = roleSelect('sales', '新同仁角色');
-  const dept = deptSelect(departments, '', '新同仁部門');
-  const add = el('button', { type: 'submit', class: 'btn primary' }, icon('plus'), '新增同仁');
+  const role = roleSelect('sales', '新同仁角色', roles);
+  const dept = deptSelect(departments, '', '新同仁部門', fixedDept);
+  const add = el('button', { type: 'submit', class: 'btn primary' }, icon('plus'), admin ? '新增同仁' : '新增業務');
   const form = el('form', { class: 'filters' }, email, name, role, dept, add);
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -52,8 +57,10 @@ async function draw(root) {
   // ---- 同仁列表：改完按該列「儲存」 ----
   const rows = users.map((u) => {
     const nm = el('input', { type: 'text', value: u.name || '', maxlength: '40', 'aria-label': `${u.email} 姓名` });
-    const rl = roleSelect(u.role, `${u.email} 角色`);
-    const dp = deptSelect(departments, u.dept, `${u.email} 部門`);
+    // 主管看得到本部門的副總經理等非業務帳號，但只能調整業務
+    const locked = !admin && u.role !== 'sales';
+    const rl = roleSelect(u.role, `${u.email} 角色`, locked ? [u.role] : roles);
+    const dp = deptSelect(departments, u.dept, `${u.email} 部門`, locked ? u.dept || '不分部門' : fixedDept);
     const st = el('select', { class: 'field', 'aria-label': `${u.email} 狀態` }, ...Object.entries(STATUS).map(([k, v]) => el('option', { value: k, selected: k === u.status ? true : null }, v)));
     const save = el('button', { type: 'button', class: 'btn', disabled: true }, '儲存');
     const note = el('span', { class: 'inline-msg' });
@@ -62,6 +69,7 @@ async function draw(root) {
       note.textContent = '';
     };
     for (const f of [nm, rl, dp, st]) f.addEventListener('input', dirty);
+    if (locked) nm.disabled = st.disabled = true;
     save.addEventListener('click', async () => {
       save.disabled = true;
       try {
@@ -84,7 +92,7 @@ async function draw(root) {
       td('部門', dp),
       td('狀態', st),
       td('最後登入', el('span', { class: 'num' }, twTime(u.last_seen))),
-      td(null, [save, ' ', note], 'actions')
+      td(null, locked ? null : [save, ' ', note], 'actions')
     );
   });
 
@@ -104,12 +112,13 @@ async function draw(root) {
   });
 
   const count = (r) => users.filter((u) => u.role === r && u.status === 'active').length;
-  root.replaceChildren(
+  root.replaceChildren(el('div', {},
+    admin ? null : el('p', { class: 'label' }, myDept ? `你可以新增與調整${myDept}的業務帳號；其他角色請找管理員。` : '你可以新增與調整業務帳號；其他角色請找管理員。'),
     el('div', { class: 'filters' }, el('span', { class: 'label' }, `啟用中：管理員 ${count('admin')} · 總經理 ${count('gm')} · 副總經理 ${count('vp')} · 業務 ${count('sales')}`)),
     msg,
     users.length ? table(['Email', '姓名', '角色', '部門', '狀態', '最後登入', ''], rows) : empty('還沒有同仁', '展開「新增同仁」加入第一位。'),
-    fold('新增同仁', [form, el('p', { class: 'label' }, '同仁要能登入，Cloudflare Access 的登入政策也要允許他的 Google 帳號。')], { open: !users.length }),
-    fold(`部門（${departments.length}）`, deptForm),
+    fold(admin ? '新增同仁' : '新增業務', [form, el('p', { class: 'label' }, '同仁要能登入，Cloudflare Access 的登入政策也要允許他的 Google 帳號。')], { open: !users.length }),
+    admin ? fold(`部門（${departments.length}）`, deptForm) : null,
     fold('角色可以做什麼', el('ul', { class: 'plain' }, ...ROLES.slice().reverse().map((r) => el('li', {}, el('b', {}, ROLE_LABEL[r]), `：${ROLE_HINT[r]}`))))
-  );
+  ));
 }

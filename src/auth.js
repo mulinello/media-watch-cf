@@ -118,7 +118,7 @@ async function withRole(email, via, env) {
 
 /** 儀表板頁面：只接受 Cloudflare Access（Google 登入），不接受 token */
 export async function authenticatePage(req, env) {
-  const dev = devUser(req, env);
+  const dev = await devUser(req, env);
   if (dev) return dev;
   if (!(env.ACCESS_TEAM_DOMAIN && env.ACCESS_AUD)) return { status: 503, error: '尚未設定 Google 登入（Cloudflare Access）' };
   const jwt = req.headers.get('cf-access-jwt-assertion');
@@ -137,12 +137,15 @@ export async function authenticatePage(req, env) {
 function devUser(req, env) {
   if (env.DEV !== '1' || !env.DEV_AUTH_EMAIL) return null;
   const host = new URL(req.url).hostname;
-  return host === 'localhost' || host === '127.0.0.1' ? { user: env.DEV_AUTH_EMAIL, name: '本機開發', role: env.DEV_ROLE || 'admin', via: 'dev' } : null;
+  if (host !== 'localhost' && host !== '127.0.0.1') return null;
+  // DEV_ROLE=db：照資料庫裡的帳號角色登入（測試主管、業務權限用）
+  if (env.DEV_ROLE === 'db') return withRole(env.DEV_AUTH_EMAIL, 'dev', env);
+  return { user: env.DEV_AUTH_EMAIL, name: '本機開發', role: env.DEV_ROLE || 'admin', via: 'dev' };
 }
 
 /** 回傳 { user } 或 { status, error } */
 export async function authenticate(req, env) {
-  const dev = devUser(req, env);
+  const dev = await devUser(req, env);
   if (dev) return dev;
   const accessOn = env.ACCESS_TEAM_DOMAIN && env.ACCESS_AUD;
   const tokenOn = env.ADMIN_TOKEN && env.ADMIN_TOKEN.length >= 32;

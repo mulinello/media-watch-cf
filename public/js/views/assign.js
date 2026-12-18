@@ -175,13 +175,13 @@ async function draw(root) {
     : empty('還沒有可指派的業務', can('admin') ? '先到「帳號管理」新增業務。' : '請管理員新增本部門業務的帳號。');
 
   paint();
-  root.replaceChildren(
+  root.replaceChildren(el('div', {},
     msg,
     el('div', { class: 'filters' }, q, tierSeg, fold('更多篩選', el('div', { class: 'filters' }, ind, dept, un)), el('span', { class: 'spacer' }), countLine),
     matrix,
     el('p', { class: 'label' }, `${scopeText} · 點格子切換主責、協同、未指派；滑鼠停在格子上看近 30 天開啟次數`),
     users.length ? fold('每位業務負責量', table(['業務', '主責', '協同', '近 30 天看客戶', '提案（進行中／全部）'], load)) : null
-  );
+  ));
 }
 
 // 業務看到的版本：只有自己的客戶

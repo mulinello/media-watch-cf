@@ -153,7 +153,8 @@ try {
   const asg = await (await get('/api/assignments')).json();
   const tpc = asg.clients.find((c) => c.name === '台電');
   assert.deepEqual(Object.fromEntries(tpc.assignees.map((x) => [x.email, x.role])), { 'vp@example.com': 'lead', 'sales@example.com': 'support' }, '新主責上任，原主責改協同');
-  assert.ok(asg.canAssign && asg.scope === 'all' && asg.users.length === 2);
+  assert.ok(asg.canAssign && asg.scope === 'all' && asg.users.some((x) => x.email === 'sales@example.com'));
+  assert.equal(asg.clients.filter((c) => c.assignees.some((x) => x.email === 'nomowho@gmail.com' && x.role === 'lead')).length, 34, 'Nomo 的 21 家重點、13 家潛在客戶');
   const audit = await (await get('/api/audit?changes=1')).json();
   assert.ok(audit.some((r) => r.action === 'client.assign' && r.target === '台電') && audit.some((r) => r.action === 'user.add'), '指派與新增帳號要留紀錄');
   const usage = await (await get('/api/usage?days=7')).json();
