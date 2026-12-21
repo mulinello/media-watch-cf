@@ -35,7 +35,7 @@ export class DB {
   /** 今周刊廣編還沒讀過「XX 提供」欄的（上線前收錄的舊文章），補讀用 */
   async sponsorBackfill(source, since, limit = 60) {
     const { results } = await this.d1
-      .prepare("SELECT url, title, date, first_seen FROM articles WHERE source = ? AND verdict = 'sponsored' AND sponsor IS NULL AND first_seen >= ? ORDER BY first_seen DESC LIMIT ?")
+      .prepare("SELECT url, title, date, first_seen FROM articles WHERE source = ? AND (verdict = 'sponsored' OR (verdict = 'suspect' AND author LIKE '%整合傳播%')) AND sponsor IS NULL AND first_seen >= ? ORDER BY first_seen DESC LIMIT ?")
       .bind(source, since, limit)
       .all();
     return results.map((r) => ({ url: r.url, title: r.title, date: r.date, firstSeen: r.first_seen, source }));

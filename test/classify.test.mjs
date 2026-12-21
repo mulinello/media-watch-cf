@@ -16,7 +16,19 @@ test('官方徽章直接 100 分', () => {
 });
 
 test('作者在廣編名冊（包含比對）', () => {
-  assert.equal(C({ title: '綠色金融新局', author: '今周刊整合傳播企劃製作' }).verdict, 'sponsored');
+  assert.equal(C({ title: '綠色金融新局', author: '今周刊整合傳播企劃製作', sponsor: '-' }).verdict, 'sponsored');
+});
+
+test('今周整傳署名標「XX 提供」或提供者欄未讀，判疑似不進確定廣編', () => {
+  const a = C({ title: '南投觀光新亮點', author: '今周刊整合傳播企劃製作', sponsor: '南投縣政府' });
+  assert.equal(a.verdict, 'suspect');
+  assert.match(a.reasons.join(), /新聞稿轉發/);
+  assert.equal(C({ title: '中信金控永續布局', author: '今周刊整合傳播企劃製作', sponsor: '中信金控' }).verdict, 'suspect');
+  assert.equal(C({ title: '綠色金融新局', author: '今周刊整合傳播企劃製作' }).verdict, 'suspect');
+  // 標題另有廣編字樣仍算確定
+  assert.equal(C({ title: '【廣編企劃】中信金控永續布局', author: '今周刊整合傳播企劃製作', sponsor: '中信金控' }).verdict, 'sponsored');
+  // 別家媒體不受影響
+  assert.equal(C({ source: 'cw', title: '綠色金融新局', author: '今周刊整合傳播企劃製作' }).verdict, 'sponsored');
 });
 
 test('作者掛品牌名', () => {
