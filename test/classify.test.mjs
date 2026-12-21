@@ -29,6 +29,9 @@ test('今周整傳署名標「XX 提供」或提供者欄未讀，判疑似不�
   assert.equal(C({ title: '【廣編企劃】中信金控永續布局', author: '今周刊整合傳播企劃製作', sponsor: '中信金控' }).verdict, 'sponsored');
   // 別家媒體不受影響
   assert.equal(C({ source: 'cw', title: '綠色金融新局', author: '今周刊整合傳播企劃製作' }).verdict, 'sponsored');
+  // 內文裡的整傳署名本身不算另有廣編字樣
+  assert.equal(C({ title: '中信金控永續布局', author: '整合傳播企劃製作', sponsor: '中信金控', bodyMarks: ['整合傳播企劃製作'] }).verdict, 'suspect');
+  assert.equal(C({ title: '中信金控永續布局', author: '整合傳播企劃製作', sponsor: '中信金控', bodyMarks: ['整合傳播企劃製作', '本文為廣編'] }).verdict, 'sponsored');
 });
 
 test('作者掛品牌名', () => {

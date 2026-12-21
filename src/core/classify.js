@@ -143,7 +143,9 @@ export function classify(item, ctx) {
 
   // 今周刊整傳署名的稿件：標了「XX 提供」的可能只是新聞稿轉發，出資者欄還沒讀過的也不確定，
   // 都列疑似；只有整傳自己寫（讀過、沒有提供者）或標題摘要內文另有廣編字樣的才算確定廣編
-  if (item.source === 'bt' && /整合傳播/.test(author) && !item.badge && !zoneTrusted(item) && !bodyHit.length && !signals.strongMarks.some((m) => markIn(markText, m)) && item.sponsor !== '-') {
+  // 內文裡的整傳署名行本身（例：「文／整合傳播企劃製作」）不算另有廣編字樣
+  const bodyOther = bodyHit.filter((m) => !author.includes(m));
+  if (item.source === 'bt' && /整合傳播/.test(author) && !item.badge && !zoneTrusted(item) && !bodyOther.length && !signals.strongMarks.some((m) => markIn(markText, m)) && item.sponsor !== '-') {
     reasons.push(item.sponsor ? `整傳署名但標「${item.sponsor} 提供」，可能是新聞稿轉發` : '整傳署名，提供者欄尚未讀取');
     return finish('suspect', 50);
   }
