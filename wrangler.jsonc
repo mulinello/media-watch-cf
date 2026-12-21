@@ -29,7 +29,7 @@
     "ACCESS_AUD": "93430f15ff91a4de1f944f4691793287cef6fef2f8ef197b07a31d75910ed7d3",
     // Zero Trust 的 team domain（公開值）
     "ACCESS_TEAM_DOMAIN": "tiny-smoke-849e.cloudflareaccess.com"
-    // ADMIN_TOKEN、LINE_* 用 secret
+    // ADMIN_TOKEN、LINE_*、SLACK_WEBHOOK_URL、RESEND_API_KEY、NOTIFY_EMAIL_TO 用 secret（不寫進 repo）
   },
   "d1_databases": [
     {

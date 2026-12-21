@@ -13,7 +13,7 @@ cron 01:00 UTC ─► 佇列 discover（每家一則）─► sources/*.discover
                                            └► 已在 D1 的略過，其餘切塊送 fetch
 佇列 fetch ─► sources/*.fetch() 讀到作者欄；作者不認得才續讀內文 ─► classify() ─► D1 articles＋ledger（廣告主帳本）
 佇列 reclassify ─► 每批 25 篇全庫重判（客戶名單存檔或手動觸發）
-cron 04:00 UTC ─► report.finalize()：自動歸類常見作者、清過期資料、日報、LINE
+cron 04:00 UTC ─► report.finalize()：自動歸類常見作者、清過期資料、日報、LINE、Slack 與 Email 摘要
 cron 00:30 UTC ─► 產業雷達 radar-discover（每個來源一則）─► radar-fetch：讀文章頁、規則判定、Workers AI 摘要 ─► D1 radar_items；一小時後 radar-ai 在剩餘額度內補摘要
 HTTP /api/* ─► auth.js（Cloudflare Access 或 ADMIN_TOKEN）─► index.js 路由
 ```
@@ -33,6 +33,7 @@ HTTP /api/* ─► auth.js（Cloudflare Access 或 ADMIN_TOKEN）─► index.js
 | `src/pipeline.js` | 佇列流程與設定覆寫（D1 `state.settings` 可蓋過 `config/settings.json`） |
 | `src/db.js` | D1 存取，全部參數綁定。`ledger` 表永久保存；一般報導 45 天刪除，廣編、專訪、疑似保留 `archiveDays`（三年），收藏與人工更正過的不刪 |
 | `src/report.js` | 收尾、日報、`healthIssues()` 健康檢查（清單 0 篇、批次未完成、失敗率、連續無收錄） |
+| `src/notify.js` | 每日摘要：Slack Incoming Webhook 與 Resend Email。內容＝當日新確定廣編與高層專訪（含廣告主）、近一天重點客戶的產業新聞、健康警示、儀表板連結；`buildDigest()` 純函式。webhook、金鑰、收件人只放 Secret（`SLACK_WEBHOOK_URL`、`RESEND_API_KEY`、`NOTIFY_EMAIL_TO`），不寫進 repo；沒設就略過。管理員可 `POST /api/notify/test` 送測試 |
 | `src/radar/` | 產業雷達：`parse.js`（RSS、列表頁、文章頁）、`match.js`（客戶、產業、重要性，規則決定）、`ai.js`（Workers AI 摘要與保底）、`pipeline.js`、`api.js`（/api/radar/*）。來源、產業關鍵字、重點客戶、AI 上限在 `config/radar.json`，D1 `state.radar:settings` 可覆寫 |
 | `src/auth.js`、`src/validate.js` | 存取控制與輸入驗證 |
 | `public/` | 儀表板（純 JS 模組，無框架）。導覽六區與子頁在 `public/js/main.js` 的 `SECTIONS`，頁面模組動態載入，模組或端點未上線時顯示建置中。色彩字級只寫在 `tokens.css`；各分頁在 `public/js/views/`。設計檔在 Figma，節點對照與改稿規則見 `docs/設計檔對照.md` |
