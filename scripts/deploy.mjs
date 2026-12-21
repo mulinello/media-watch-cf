@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 
 const DB_NAME = 'media-watch';
-const QUEUE = 'media-watch-jobs';
+const QUEUES = ['media-watch-jobs', 'media-watch-dlq']; // 第二個是失敗訊息留底用的 dead-letter queue
 const wr = (args, opts = {}) => execFileSync('npx', ['wrangler', ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'], ...opts });
 
 // 正式部署不得帶本機開發開關（DEV、DEV_ROLE、DEV_AUTH_EMAIL 會開啟免登入的測試身分）
@@ -43,9 +43,11 @@ if (!db) {
   db = JSON.parse(wr(['d1', 'list', '--json'])).find((d) => d.name === DB_NAME);
 }
 const queues = wr(['queues', 'list']);
-if (!queues.includes(QUEUE)) {
-  console.log(`建立佇列：${QUEUE}`);
-  wr(['queues', 'create', QUEUE]);
+for (const q of QUEUES) {
+  // 用完整名稱比對，避免 media-watch-jobs 與 media-watch-jobs-x 之類互相誤判
+  if (new RegExp(`(^|[^\\w-])${q}([^\\w-]|$)`, 'm').test(queues)) continue;
+  console.log(`建立佇列：${q}`);
+  wr(['queues', 'create', q]);
 }
 const cfg = fs.readFileSync('wrangler.jsonc', 'utf8').replace(`"database_name": "${DB_NAME}",`, `"database_name": "${DB_NAME}",\n      "database_id": "${db.uuid}",`);
 fs.writeFileSync('wrangler.deploy.jsonc', cfg);

@@ -12,7 +12,7 @@ import { validateClients, clean, cleanDay, cleanUrl, cleanText, cleanEmail, oneO
 import { csvCell } from './core/csv.js';
 import { parseQuery, parseFilters, MAX_PAGE } from './core/search.js';
 import { splitAdvertisers, VERDICT_LABEL } from './core/overrides.js';
-import { reclassifyIds } from './pipeline.js';
+import { reclassifyIds, DLQ, recordDeadLetters } from './pipeline.js';
 import { radarApi } from './radar/api.js';
 import { startRadar, handleRadar } from './radar/pipeline.js';
 
@@ -711,6 +711,12 @@ export default {
   },
 
   async queue(batch, env) {
+    // 重試後仍失敗的訊息：寫進執行紀錄與健康警示，不重跑
+    if (batch.queue === DLQ) {
+      await recordDeadLetters(env, batch.messages);
+      for (const msg of batch.messages) msg.ack();
+      return;
+    }
     for (const msg of batch.messages) {
       try {
         if (msg.body.type === 'discover') await handleDiscover(env, msg.body);

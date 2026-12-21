@@ -64,6 +64,7 @@ const storm = {
     if (s.campaignPage && weekday === s.campaignWeekday && (await browserAvailable(rt))) {
       try {
         const [p] = await renderPages(rt, [s.campaignPage], { linkPattern: /events\.storm\.mg|storm\.mg\/special/ });
+        if (p.error) rt.warn(`品牌專輯讀取失敗：${p.error}`);
         for (const l of p.links || []) {
           if (/\.(jpe?g|png|gif|webp|svg)(\?|$)/i.test(l.url)) continue;
           items.push({ url: l.url.split('#')[0], title: norm(l.text), date: null, source: 'storm', zone: true, prefetched: true, authorProvided: false });
@@ -164,6 +165,7 @@ const cw = {
         // 天下對 Workers 直接連線回 403，但放行有標示身分的 Browser Run，就只走這條，不浪費會被拒的請求
         const [p] = await renderPages(rt, [s.homePage], { linkPattern: CW_ART, waitMs: 500 });
         if (p.blocked) rt.warn(`首頁被擋（${p.status}），改用上次進度盲探`);
+        else if (p.error) rt.warn(`首頁讀取失敗（${p.error}），改用上次進度盲探`);
         else for (const l of p.links || []) homeMax = Math.max(homeMax, idNum(l.url, CW_ART));
       } else {
         const r = await politeFetch(rt, s.homePage);
@@ -191,7 +193,7 @@ const cw = {
   // 一般抓取被擋時，用 Browser Run 補
   async fetchBlocked(rt, items) {
     if (!rt.settings.sources.cw.browserFallback || !(await browserAvailable(rt))) return [];
-    const pages = await renderPages(rt, items.slice(0, 15).map((i) => i.url), { waitMs: 500 });
+    const pages = await renderPages(rt, items.slice(0, 15).map((i) => i.url), { waitMs: 500, gapMs: rt.settings.sources.cw.browserPageGapMs || 0 });
     return pages
       .filter((p) => p.html)
       .map((p) => ({ item: items.find((i) => i.url === p.url), art: parseArticle(p.html, 'cw', rt.ctx.signals) }));
@@ -206,10 +208,12 @@ async function cwFetchAll(rt, items) {
     e.quota = true;
     throw e;
   }
-  const pages = await renderPages(rt, items.map((i) => i.url), { waitMs: 300 });
+  const pages = await renderPages(rt, items.map((i) => i.url), { waitMs: 300, gapMs: rt.settings.sources.cw.browserPageGapMs || 0 });
   return pages.map((p) => {
     const item = items.find((i) => i.url === p.url);
     if (p.blocked) return { item, blocked: true, status: p.status };
+    // 這一頁逾時或出錯：不是編號不存在，交給上層重試
+    if (p.error) return { item, error: p.error };
     // 編號不存在（404）或不是文章頁：當作探測落空
     if (p.status !== 200 || !p.html) return { item, art: null };
     const art = parseArticle(p.html, 'cw', rt.ctx.signals);
@@ -227,6 +231,7 @@ const wealth = {
     if (s.useBrowser && (await browserAvailable(rt))) {
       const [p] = await renderPages(rt, [s.homePage], { linkPattern: WEALTH_ART });
       if (p.blocked) rt.warn(`首頁被擋 ${p.status}`);
+      else if (p.error) rt.warn(`首頁讀取失敗：${p.error}`);
       links = p.links || [];
     } else {
       const r = await politeFetch(rt, s.homePage);

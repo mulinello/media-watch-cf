@@ -46,6 +46,16 @@
         "max_batch_size": 1,
         "max_batch_timeout": 5,
         "max_retries": 1,
+        "max_concurrency": 1,
+        // 重試後仍失敗（含被平台以 CPU、請求數上限中斷）的訊息送到這裡留底，不再默默消失
+        "dead_letter_queue": "media-watch-dlq"
+      },
+      {
+        // 只把失敗訊息寫進執行紀錄，不重跑原工作
+        "queue": "media-watch-dlq",
+        "max_batch_size": 10,
+        "max_batch_timeout": 30,
+        "max_retries": 3,
         "max_concurrency": 1
       }
     ]
