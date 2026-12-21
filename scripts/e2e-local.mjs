@@ -28,7 +28,7 @@ const wr = (...a) => execFileSync('npx', ['wrangler', ...a, '-c', 'wrangler.e2e.
 const { srv, hits } = await start(8788);
 wr('d1', 'migrations', 'apply', 'media-watch', '--local');
 // 設定覆寫也一起測：縮短間隔與探測數量
-const override = { minIntervalMs: 50, sources: { cw: { probeMax: 3, firstRunBack: 3 }, bw: { indepProbeMax: 3 } } };
+const override = { minIntervalMs: 50, hostIntervalMs: { 'www.businessweekly.com.tw': 50, 'www.cw.com.tw': 50 }, sources: { cw: { probeMax: 3, firstRunBack: 3 }, bw: { indepProbeMax: 3 } } };
 wr('d1', 'execute', 'media-watch', '--local', '--command', `INSERT INTO state (key, value, updated_at) VALUES ('settings', '${JSON.stringify(override)}', 'now')`);
 
 // 產業雷達只開金管會與經濟部兩個假來源
