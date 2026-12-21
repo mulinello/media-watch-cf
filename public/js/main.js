@@ -243,7 +243,14 @@ async function initUser() {
   }
 }
 
-$('#day').textContent = new Date().toLocaleDateString('zh-TW', { timeZone: 'Asia/Taipei' });
+// 頂欄時間：台北時間的日期與時分秒，每秒更新（對齊整秒，避免跳秒）
+const clockFmt = new Intl.DateTimeFormat('zh-TW', { timeZone: 'Asia/Taipei', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' });
+function tick() {
+  const parts = Object.fromEntries(clockFmt.formatToParts(new Date()).map((x) => [x.type, x.value]));
+  $('#day').textContent = `${parts.year}/${parts.month}/${parts.day} ${parts.hour}:${parts.minute}:${parts.second}`;
+  setTimeout(tick, 1000 - (Date.now() % 1000) + 5);
+}
+tick();
 initScale();
 initMenu();
 initSwipe();
