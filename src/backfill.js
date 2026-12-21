@@ -135,6 +135,8 @@ async function step(env, { source, token, quotaWaits = 0 }) {
   // 暫停（被擋）到期：由排好的下一步自己續跑
   if (st.status === 'paused' && now >= (st.pausedUntil || 0)) Object.assign(st, { status: 'running', note: '' });
   if (st.status !== 'running') return;
+  // 回補天數改了（例如 90 天改 60 天）：終點依開始日與目前設定重算，已在跑的也照新範圍停
+  if (st.startedAt && bf.days) st.cutoff = twDay(Date.parse(st.startedAt) - bf.days * DAY);
   const day = today();
   if (st.inflight) {
     st.interrupts = cap([...(st.interrupts || []), { at: st.inflight.at, what: 'step', from: st.inflight.from }]);
@@ -234,7 +236,7 @@ async function step(env, { source, token, quotaWaits = 0 }) {
     if (!olderThan(r.art.date, twDay(now - (rt.settings.windowDays || 30) * DAY))) recent = true;
     if (source === 'bt') st.next.miss = 0;
     const row = build(rt, { url: r.url, source, pid, backfill: true }, r.art);
-    // 早於起點的連續篇數：商周、天下編號往回走到 90 天前就停
+    // 早於起點的連續篇數：商周、天下編號往回走到 回補起點（settings.backfill.days）就停
     if (olderThan(r.art.date, st.cutoff)) st.oldStreak = (st.oldStreak || 0) + 1;
     else st.oldStreak = 0;
     if (row?.kept) {

@@ -557,7 +557,7 @@ async function api(req, env, url, a) {
     await db.audit(a.user, 'scan', null, { only });
     return json({ ok: true, queued: await startScan(env, only?.length ? only : null) });
   }
-  // 90 天回補與編號待補清單（管理員）：GET 看進度、被擋紀錄、一直抓不到的編號；POST {action: start|stop|resume, sources}
+  // 回補（settings.backfill.days，目前 60 天）與編號待補清單（管理員）：GET 看進度、被擋紀錄、一直抓不到的編號；POST {action: start|stop|resume, sources}
   if (p === '/api/backfill' && m === 'GET') {
     if (!can(a, 'admin')) return forbid('admin');
     return json({ backfill: await backfillStatus(env), probes: await probeSummary(env.DB) });

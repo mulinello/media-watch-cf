@@ -76,7 +76,7 @@
   "backfill": {
     "enabled": true,
     "autoStart": true,
-    "days": 90,
+    "days": 60,
     "hours": [[13, 17], [19, 23], [1, 5]],
     "stepGapSeconds": [120, 300],
     "minIntervalMs": 4000,

@@ -424,3 +424,22 @@ test('天下回補：本月 Browser Run 剩不到預留量就停，留給每日�
     f.restore();
   }
 });
+
+test('回補天數改短：已在跑的回補依開始日與新設定重算終點', async () => {
+  const d1 = new FakeD1();
+  const db = new DB(d1);
+  await db.setState('settings', { minIntervalMs: 0, backfill: { ...testBackfill, days: 60, sources: { bw: { perStep: 2, perDay: 100, writeBudget: 0 } } } });
+  await db.setState('cursor:bw-indep', { id: 1008310 });
+  const { env } = mkEnv(d1);
+  await controlBackfill(env, 'start', ['bw']);
+  const st = await db.getState('backfill:bw');
+  await db.setState('backfill:bw', { ...st, cutoff: '2000-01-01' });
+  const f = stubFetch({});
+  try {
+    await handleBackfill(env, { source: 'bw', token: st.token });
+    const want = new Date(Date.parse(st.startedAt) - 60 * DAY + 8 * 3600e3).toISOString().slice(0, 10);
+    assert.equal((await db.getState('backfill:bw')).cutoff, want);
+  } finally {
+    f.restore();
+  }
+});
