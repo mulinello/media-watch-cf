@@ -2,6 +2,7 @@
 // 資料來自廣告主帳本（永久保存）；一篇對應多個廣告主時，篇數以文章去重。
 import { el, td, table, empty } from '../dom.js';
 import { api } from '../api.js';
+import { searchHref } from '../drill.js';
 
 const tpe = (t) => new Date(t + 8 * 3600e3).toISOString().slice(0, 10);
 const ranges = {
@@ -44,14 +45,17 @@ export default async function stats() {
       return;
     }
     const names = d.names || {};
+    // 數字可點：帶同一段期間到搜尋頁看是哪些文章
+    const per = { from: fFrom.value, to: fTo.value };
+    const n = (v, q) => (v ? el('a', { class: 'num', href: searchHref({ ...per, ...q }), title: '看這些文章' }, String(v)) : el('span', { class: 'num' }, String(v)));
     const srcRows = Object.entries(d.sources).map(([s, b]) => {
       const tr = el(
         'tr',
         {},
         td('媒體', el('strong', {}, names[s] || s), 'nowrap'),
-        td('廣編', el('span', { class: 'num' }, String(b.sponsored)), 'nowrap'),
+        td('廣編', n(b.sponsored, { verdict: 'sponsored', source: s }), 'nowrap'),
         td('檔數', el('span', { class: 'num' }, String(b.campaigns ?? '')), 'nowrap'),
-        td('高層專訪', el('span', { class: 'num' }, String(b.exec)), 'nowrap'),
+        td('高層專訪', n(b.exec, { verdict: 'exec', source: s }), 'nowrap'),
         td('未辨識廣告主', el('span', { class: 'num' }, String(b.unidentified)), 'nowrap'),
         td('主要廣告主', top(b.advertisers, 5)),
         td('主要產業', top(b.industries, 3))
@@ -64,9 +68,9 @@ export default async function stats() {
         'tr',
         { class: 'total' },
         td('媒體', el('strong', {}, '合計'), 'nowrap'),
-        td('廣編', el('span', { class: 'num' }, String(t.sponsored)), 'nowrap'),
+        td('廣編', n(t.sponsored, { verdict: 'sponsored' }), 'nowrap'),
         td('檔數', el('span', { class: 'num' }, String(t.campaigns ?? '')), 'nowrap'),
-        td('高層專訪', el('span', { class: 'num' }, String(t.exec)), 'nowrap'),
+        td('高層專訪', n(t.exec, { verdict: 'exec' }), 'nowrap'),
         td('未辨識廣告主', el('span', { class: 'num' }, String(t.unidentified)), 'nowrap'),
         td('主要廣告主', top(t.advertisers, 5)),
         td('主要產業', top(t.industries, 3))
@@ -86,7 +90,7 @@ export default async function stats() {
                 td('廣告主', el('strong', {}, a.name), 'title'),
                 td('客戶', a.isClient ? '是' : '名單外', 'nowrap'),
                 td('產業', a.industry || '未分類', 'nowrap'),
-                td('篇數', el('span', { class: 'num' }, String(a.articles)), 'nowrap'),
+                td('篇數', n(a.articles, { verdict: ['sponsored', 'exec'], advertiser: a.name }), 'nowrap'),
                 td('檔數', el('span', { class: 'num' }, String(a.campaigns ?? '')), 'nowrap'),
                 td('出現媒體', a.sources.map((s) => names[s] || s).join('、'))
               )

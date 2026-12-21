@@ -283,7 +283,8 @@ export class DB {
     const since = new Date(Date.now() - days * 86400e3).toISOString();
     const { results } = await this.d1
       .prepare(
-        `SELECT a.pending_author AS name, a.source AS source, COUNT(*) AS n, MAX(a.title) AS sample
+        // MAX(first_seen) 讓 SQLite 從最新一篇取標題、網址與作者頁（裸欄位取自同一列）
+        `SELECT a.pending_author AS name, a.source AS source, COUNT(*) AS n, MAX(a.first_seen) AS last_seen, a.title AS sample, a.url AS url, a.author_url AS author_url
          FROM articles a LEFT JOIN authors s ON s.name = a.pending_author
          WHERE a.pending_author IS NOT NULL AND s.name IS NULL AND a.first_seen >= ?
          GROUP BY a.pending_author, a.source ORDER BY n DESC LIMIT ?`

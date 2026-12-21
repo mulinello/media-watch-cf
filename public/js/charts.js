@@ -67,6 +67,33 @@ export function hideTip() {
 }
 
 /** 圖例：色塊＋名稱 */
+/**
+ * 讓圖表元素可點：滑鼠點、Enter 都跳到 href（搜尋頁的篩選結果）。
+ * 元素裡的連結與按鈕照常運作，不會被攔下。
+ */
+export function drill(node, href, label) {
+  if (!node || !href) return node;
+  node.classList.add('drill');
+  node.tabIndex = 0;
+  node.setAttribute('role', 'link');
+  if (label) node.setAttribute('aria-label', label);
+  const go = () => {
+    hideTip();
+    location.hash = href;
+  };
+  node.addEventListener('click', (e) => {
+    if (e.target.closest('a, button, input, select') && e.target.closest('a, button, input, select') !== node) return;
+    go();
+  });
+  node.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      go();
+    }
+  });
+  return node;
+}
+
 export function legend(items) {
   return el('ul', { class: 'viz-legend' }, ...items.map(([color, name]) => el('li', {}, el('i', { class: 'sw', style: `background:${color}` }), name)));
 }
@@ -75,7 +102,7 @@ export function legend(items) {
  * 媒體×日（週）熱度方格。列＝媒體、欄＝日期，格內數字＝當日確定廣編篇數，列尾＝期間合計。
  * timeline: [{ key, end, bySource, total, partial }]
  */
-export function heatmap(timeline, sourceIds, names, { bucket = 'day' } = {}) {
+export function heatmap(timeline, sourceIds, names, { bucket = 'day', link = null } = {}) {
   const max = Math.max(1, ...timeline.flatMap((d) => sourceIds.map((sid) => d.bySource[sid] || 0)));
   const n = timeline.length;
   const grid = el('div', { class: `heat anim ${n > 16 ? 'dense' : ''}`.trim(), role: 'table', 'aria-label': `${bucket === 'week' ? '每週' : '每日'}確定廣編篇數，依媒體` });
@@ -88,7 +115,7 @@ export function heatmap(timeline, sourceIds, names, { bucket = 'day' } = {}) {
   grid.append(el('span', { class: 'h-total', role: 'columnheader' }, '合計'));
   sourceIds.forEach((sid) => {
     const total = timeline.reduce((a, d) => a + (d.bySource[sid] || 0), 0);
-    grid.append(el('span', { class: 'r-name', role: 'rowheader' }, names[sid] || sid));
+    grid.append(drill(el('span', { class: 'r-name', role: 'rowheader' }, names[sid] || sid), link?.(sid, null), `看${names[sid] || sid}這段期間的文章`));
     timeline.forEach((d, i) => {
       const v = d.bySource[sid] || 0;
       const lv = level(v, max);
@@ -98,14 +125,19 @@ export function heatmap(timeline, sourceIds, names, { bucket = 'day' } = {}) {
       const rows = [[heatFill(lv), names[sid], v], [null, '當日五家合計', d.total]];
       cell.addEventListener('pointermove', (e) => showTip(e, d.partial ? `${label}（收錄前）` : label, rows));
       cell.addEventListener('pointerleave', hideTip);
+      if (v) drill(cell, link?.(sid, d), `${names[sid]} ${label} ${v} 篇，看文章`);
       grid.append(cell);
     });
-    grid.append(el('span', { class: 'r-total num', role: 'cell' }, String(total)));
+    grid.append(total ? drill(el('span', { class: 'r-total num', role: 'cell' }, String(total)), link?.(sid, null), `${names[sid] || sid} 合計 ${total} 篇，看文章`) : el('span', { class: 'r-total num', role: 'cell' }, '0'));
   });
   // 末列：每日合計
   grid.append(el('span', { class: 'r-name sum', role: 'rowheader' }, '合計'));
-  timeline.forEach((d) => grid.append(el('span', { class: `c-sum num ${d.partial ? 'partial' : ''}`.trim(), role: 'cell' }, d.total ? String(d.total) : '')));
-  grid.append(el('span', { class: 'r-total num sum', role: 'cell' }, String(timeline.reduce((a, d) => a + d.total, 0))));
+  timeline.forEach((d) => {
+    const c = el('span', { class: `c-sum num ${d.partial ? 'partial' : ''}`.trim(), role: 'cell' }, d.total ? String(d.total) : '');
+    grid.append(d.total ? drill(c, link?.(null, d), `${d.key} 五家合計 ${d.total} 篇，看文章`) : c);
+  });
+  const all = timeline.reduce((a, d) => a + d.total, 0);
+  grid.append(drill(el('span', { class: 'r-total num sum', role: 'cell' }, String(all)), all ? link?.(null, null) : null, `期間合計 ${all} 篇，看文章`));
   const scale = el('div', { class: 'heat-scale label' }, '少', ...[1, 2, 3, 4, 5].map((lv) => {
     const sw = el('i', { class: 'sw' });
     sw.style.background = heatFill(lv);
@@ -121,13 +153,13 @@ const SHORT = { storm: '風傳', bt: '今周', bw: '商周', cw: '天下', wealt
  * 廣告主×媒體矩陣：點的面積＝篇數，客戶綠、名單外灰，點旁標數字。
  * advertisers: [{ name, isClient, industry, articles, bySource }]
  */
-export function dotMatrix(advertisers, sourceIds, names) {
+export function dotMatrix(advertisers, sourceIds, names, { link = null } = {}) {
   const max = Math.max(1, ...advertisers.flatMap((a) => Object.values(a.bySource || {})));
   const grid = el('div', { class: 'matrix anim', role: 'table', 'aria-label': '廣告主在各家媒體的廣編篇數' });
   grid.style.setProperty('--cols', String(sourceIds.length));
   grid.append(el('span', { class: 'h-corner', role: 'columnheader' }, '廣告主'), ...sourceIds.map((sid) => el('span', { class: 'h-media', role: 'columnheader', title: names[sid] || sid }, el('span', { class: 'full' }, names[sid] || sid), el('span', { class: 'short', 'aria-hidden': 'true' }, SHORT[sid] || (names[sid] || sid).slice(0, 2)))), el('span', { class: 'h-total', role: 'columnheader' }, '合計'));
   advertisers.forEach((a, r) => {
-    grid.append(el('span', { class: 'r-name', role: 'rowheader' }, el('b', {}, a.name), el('span', { class: 'label' }, `${a.isClient ? '客戶' : '名單外'}・${a.industry || '未分類'}`)));
+    grid.append(drill(el('span', { class: 'r-name', role: 'rowheader' }, el('b', {}, a.name), el('span', { class: 'label' }, `${a.isClient ? '客戶' : '名單外'}・${a.industry || '未分類'}`)), link?.(a, null), `看${a.name}的廣編`));
     sourceIds.forEach((sid, c) => {
       const v = a.bySource?.[sid] || 0;
       const cell = el('span', { class: 'm-cell', role: 'cell', 'aria-label': `${a.name} 在 ${names[sid]} ${v} 篇` });
@@ -140,10 +172,11 @@ export function dotMatrix(advertisers, sourceIds, names) {
         cell.append(el('span', { class: 'dotwrap' }, dot, el('span', { class: 'num' }, String(v))));
         cell.addEventListener('pointermove', (e) => showTip(e, a.name, [[a.isClient ? 'var(--c-accent)' : 'var(--c-line-strong)', names[sid], v], [null, '五家合計', a.articles]]));
         cell.addEventListener('pointerleave', hideTip);
+        drill(cell, link?.(a, sid), `${a.name} 在 ${names[sid]} ${v} 篇，看文章`);
       }
       grid.append(cell);
     });
-    grid.append(el('span', { class: 'r-total num', role: 'cell' }, String(a.articles)));
+    grid.append(drill(el('span', { class: 'r-total num', role: 'cell' }, String(a.articles)), link?.(a, null), `${a.name} 合計 ${a.articles} 篇，看文章`));
   });
   return grid;
 }
@@ -152,7 +185,7 @@ export function dotMatrix(advertisers, sourceIds, names) {
  * 檔期時間軸（甘特）：每列一檔，橫條＝起訖，進行中的右端開口。
  * items: [{ advertiser, isClient, start, end, n, exec, bySource, theme, active }]
  */
-export function gantt(items, range, names) {
+export function gantt(items, range, names, { link = null } = {}) {
   const t = (d) => Date.parse(`${d}T00:00:00Z`);
   const t0 = t(range.from);
   const span = t(range.to) - t0 + 86400e3;
@@ -185,6 +218,7 @@ export function gantt(items, range, names) {
     );
     row.addEventListener('pointermove', (e) => showTip(e, `${c.advertiser}${c.theme ? `：${c.theme}` : ''}`, rows));
     row.addEventListener('pointerleave', hideTip);
+    drill(row, link?.(c), `${c.advertiser} 這一檔 ${c.n} 篇，看文章`);
     box.append(row);
   });
   return box;
@@ -206,6 +240,7 @@ export function barList(rows, { max = null, unit = '篇' } = {}) {
       const tipRows = parts.length > 1 ? parts.map(([c, v, name]) => [c, name, v]) : [[parts[0][0], r.sub || unit, r.value]];
       li.addEventListener('pointermove', (e) => showTip(e, typeof r.label === 'string' ? r.label : r.label.textContent, tipRows));
       li.addEventListener('pointerleave', hideTip);
+      if (r.href) drill(li, r.href, `${typeof r.label === 'string' ? r.label : r.label.textContent} ${r.value}${unit}，看明細`);
       return li;
     })
   );

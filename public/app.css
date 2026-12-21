@@ -667,3 +667,19 @@ td input[disabled], td select[disabled], .field[disabled] { background: var(--c-
 }
 @media (prefers-reduced-motion: reduce) { .dnd-chip, .pick { transition: none; } .table.assign-grid tbody tr.flash td { animation: none; } }
 @media (max-width: 767px) { .pick { min-width: 56px; height: 44px; line-height: 44px; } }
+
+/* 下鑽：圖表與 KPI 可點，滑鼠移上去有提示，鍵盤可聚焦 */
+.drill { cursor: pointer; }
+.drill:focus-visible { outline: none; box-shadow: var(--focus); }
+.card.kpi.drill { transition: border-color .15s, box-shadow .15s, transform .15s; }
+.card.kpi.drill:hover { box-shadow: 0 2px 8px rgb(0 0 0 / .08); transform: translateY(-1px); }
+.kpi .kpi-go { margin-left: auto; font-weight: 400; color: var(--c-accent); opacity: 0; transition: opacity .15s; }
+.kpi.drill:hover .kpi-go, .kpi.drill:focus-visible .kpi-go { opacity: 1; }
+.heat .cell.drill:hover, .heat .r-total.drill:hover, .heat .c-sum.drill:hover { outline: 2px solid var(--c-ink); outline-offset: -2px; }
+.heat .r-name.drill:hover, .matrix .r-name.drill:hover b, .barlist li.drill:hover .name { color: var(--c-accent); text-decoration: underline; }
+.matrix .m-cell.drill:hover .dot { box-shadow: 0 0 0 2px var(--c-ink); }
+.matrix .r-total.drill:hover, .heat .r-total.drill:hover { color: var(--c-accent); }
+.gantt .g-row.drill:hover { background: var(--c-bg); }
+.gantt .g-row.drill:hover .g-name b { color: var(--c-accent); }
+@media (pointer: coarse) { .kpi .kpi-go { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .card.kpi.drill, .kpi .kpi-go { transition: none; } .card.kpi.drill:hover { transform: none; } }
