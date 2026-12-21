@@ -257,6 +257,27 @@ initMenu();
 initSwipe();
 measureTopbar();
 window.addEventListener('resize', measureTopbar);
+// 頂欄在頁首時較大，往下捲才縮小；進出門檻不同，避免高度變化讓捲動位置來回觸發
+let compact = false;
+let ticking = false;
+window.addEventListener(
+  'scroll',
+  () => {
+    if (ticking) return;
+    ticking = true;
+    requestAnimationFrame(() => {
+      ticking = false;
+      const next = compact ? window.scrollY > 4 : window.scrollY > 40;
+      if (next === compact) return;
+      compact = next;
+      $('#topbar').classList.toggle('compact', compact);
+      measureTopbar();
+    });
+  },
+  { passive: true }
+);
+// 頂欄高度一變（捲動縮放、字級、換行）就更新 --topbar-h
+if ('ResizeObserver' in window) new ResizeObserver(measureTopbar).observe($('#topbar'));
 window.addEventListener('hashchange', render);
 // 頂欄全站期間：改了就重畫目前頁面（有期間的頁面都讀 period.js）
 initPeriodPicker($('#period'));
