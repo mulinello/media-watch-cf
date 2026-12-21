@@ -3,17 +3,23 @@
 import puppeteer from '@cloudflare/puppeteer';
 
 const dayKey = () => `browser:${new Date().toISOString().slice(0, 10)}`;
+// Workers Paid 每月含 10 小時，超過另計費。月用量另記一筆，到 monthlySecondsBudget 就停用到下個月（UTC）
+export const monthKey = () => `browser:month:${new Date().toISOString().slice(0, 7)}`;
 
 export async function browserAvailable(rt) {
   if (!rt.env.BROWSER) return false;
   const used = (await rt.db.getState(dayKey()))?.seconds || 0;
-  return used < (rt.settings.browser?.dailySecondsBudget ?? 480);
+  if (used >= (rt.settings.browser?.dailySecondsBudget ?? 480)) return false;
+  const monthly = rt.settings.browser?.monthlySecondsBudget;
+  if (!monthly) return true;
+  return ((await rt.db.getState(monthKey()))?.seconds || 0) < monthly;
 }
 
 async function charge(rt, seconds) {
-  const k = dayKey();
-  const cur = (await rt.db.getState(k))?.seconds || 0;
-  await rt.db.setState(k, { seconds: cur + seconds });
+  for (const k of [dayKey(), monthKey()]) {
+    const cur = (await rt.db.getState(k))?.seconds || 0;
+    await rt.db.setState(k, { seconds: cur + seconds });
+  }
 }
 
 // 免費方案每 20 秒只能開一個新瀏覽器。佇列延遲不保證錯開，所以開之前查上次開的時間，不到 21 秒就等。

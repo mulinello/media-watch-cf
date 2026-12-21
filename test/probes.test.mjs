@@ -399,3 +399,28 @@ test('回補每日寫入上限：估算超過就排到明天，不再讀', async
     f.restore();
   }
 });
+
+test('天下回補：本月 Browser Run 剩不到預留量就停，留給每日掃描', async () => {
+  const { monthKey } = await import('../src/net/browser.js');
+  const d1 = new FakeD1();
+  const db = new DB(d1);
+  await db.setState('settings', {
+    minIntervalMs: 0,
+    browser: { dailySecondsBudget: 3600, monthlySecondsBudget: 10000 },
+    backfill: { ...testBackfill, sources: { cw: { perStep: 5, perDay: 100, monthReserveSeconds: 7200 } } },
+  });
+  await db.setState('cursor:cw', { id: 5145000 });
+  await db.setState(monthKey(), { seconds: 3000 });
+  const { env } = mkEnv(d1);
+  env.BROWSER = {};
+  await controlBackfill(env, 'start', ['cw']);
+  const st = await db.getState('backfill:cw');
+  const f = stubFetch({});
+  try {
+    await handleBackfill(env, { source: 'cw', token: st.token });
+    assert.equal(f.hits.length, 0);
+    assert.match((await db.getState('backfill:cw')).note, /本月/);
+  } finally {
+    f.restore();
+  }
+});
