@@ -32,7 +32,10 @@ test('今周整傳署名標「XX 提供」或提供者欄未讀，判疑似不�
 });
 
 test('作者掛品牌名', () => {
-  for (const a of ['富邦產險', '玉山銀行', '臺灣企銀', 'Powered by 野村投信', 'Powered by 安聯投信', '廣編企劃']) assert.equal(C({ title: '普通標題', author: a }).verdict, 'sponsored', a);
+  for (const a of ['Powered by 野村投信', 'Powered by 安聯投信', '廣編企劃']) assert.equal(C({ title: '普通標題', author: a }).verdict, 'sponsored', a);
+  // 只靠機構名作者、沒有官方標示的列疑似
+  for (const a of ['富邦產險', '玉山銀行', '臺灣企銀', '電通行銷傳播集團']) assert.equal(C({ source: 'cw', title: '普通標題', author: a }).verdict, 'suspect', a);
+  assert.equal(C({ source: 'cw', title: '普通標題', author: '玉山銀行', badge: '贊助' }).verdict, 'sponsored');
 });
 
 test('轉載來源不算廣編，鉅亨網、民視已補進排除清單', () => {

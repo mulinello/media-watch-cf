@@ -148,6 +148,13 @@ export function classify(item, ctx) {
     return finish('suspect', 50);
   }
 
+  // 只靠作者是機構名（沒有官方標示、廣編專區、名冊或廣編字樣）不夠明確，列疑似：可能是專欄、投稿或轉載
+  const orgOnly = (ak.kind === 'org-strong' || ak.kind === 'org-client') && strong.length === 1;
+  if (orgOnly) {
+    reasons.push(`作者是機構名（${ak.part || author}），無官方廣編標示`);
+    return finish('suspect', 50);
+  }
+
   if (strong.length) {
     reasons.push(...strong);
     return finish('sponsored', Math.min(95, 70 + (strong.length - 1) * 10));
