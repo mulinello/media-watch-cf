@@ -72,14 +72,14 @@ export class DB {
     return this.d1
       .prepare(
         `INSERT INTO articles (id, source, url, title, author, author_url, date, summary, badge, zone, body_marks,
-           verdict, score, reasons, industries, clients, pending_author, kept, first_seen, fetched_at, fts_hash, sponsor)
-         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+           verdict, score, reasons, industries, clients, pending_author, kept, first_seen, fetched_at, fts_hash, sponsor, archive)
+         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
          ON CONFLICT(id) DO UPDATE SET title=excluded.title, author=excluded.author, author_url=excluded.author_url,
            date=COALESCE(excluded.date, articles.date), summary=excluded.summary, badge=excluded.badge, zone=excluded.zone,
            body_marks=excluded.body_marks, verdict=excluded.verdict, score=excluded.score, reasons=excluded.reasons,
            industries=excluded.industries, clients=excluded.clients, pending_author=excluded.pending_author,
            kept=excluded.kept, fetched_at=excluded.fetched_at, fts_hash=excluded.fts_hash,
-           sponsor=COALESCE(excluded.sponsor, articles.sponsor)`
+           sponsor=COALESCE(excluded.sponsor, articles.sponsor), archive=excluded.archive`
       )
       .bind(
         a.id,
@@ -103,7 +103,8 @@ export class DB {
         a.firstSeen || now(),
         now(),
         a.ftsHash || null,
-        a.sponsor || null
+        a.sponsor || null,
+        a.archive ? 1 : 0
       );
   }
   /** 帳本：先刪這篇的舊對應再寫新的，判定改變（例如降為一般報導）時自動移出 */
@@ -259,13 +260,14 @@ export class DB {
       firstSeen: r.first_seen,
       ftsHash: r.fts_hash || null,
       sponsor: r.sponsor ?? null,
+      archive: !!r.archive,
     };
   }
 
   async hits({ days = 30, limit = 2000 } = {}) {
     const since = new Date(Date.now() - days * 86400e3).toISOString();
     const { results } = await this.d1
-      .prepare('SELECT * FROM articles WHERE kept = 1 AND (date IS NULL OR date >= ?) ORDER BY date DESC LIMIT ?')
+      .prepare('SELECT * FROM articles WHERE kept = 1 AND archive = 0 AND (date IS NULL OR date >= ?) ORDER BY date DESC LIMIT ?')
       .bind(since, limit)
       .all();
     return results.map((r) => this.rowToItem(r));
@@ -273,7 +275,7 @@ export class DB {
 
   async newSince(iso) {
     const { results } = await this.d1
-      .prepare("SELECT * FROM articles WHERE kept = 1 AND verdict != 'editorial' AND first_seen >= ? ORDER BY score DESC LIMIT 200")
+      .prepare("SELECT * FROM articles WHERE kept = 1 AND archive = 0 AND verdict != 'editorial' AND first_seen >= ? ORDER BY score DESC LIMIT 200")
       .bind(iso)
       .all();
     return results.map((r) => this.rowToItem(r));
