@@ -1,5 +1,6 @@
 // 作者名冊：歸類待判定作者，歸類後伺服器立即重判他的文章
-import { el, td, table, empty } from '../dom.js';
+import { el, td, table, empty, safeUrl } from '../dom.js';
+import { searchHref } from '../drill.js';
 import { api } from '../api.js';
 
 export default async function authors({ refreshNav, store }) {
@@ -34,10 +35,11 @@ export default async function authors({ refreshNav, store }) {
     const tr = el(
       'tr',
       {},
-      td('作者', el('strong', {}, p.name)),
+      // 作者名連到媒體的作者頁（有才連），篇數連到搜尋頁列出他的全部文章，範例標題連到原文
+      td('作者', p.author_url && safeUrl(p.author_url) !== '#' ? el('a', { href: safeUrl(p.author_url), target: '_blank', rel: 'noopener noreferrer', title: '開啟媒體上的作者頁' }, el('strong', {}, p.name)) : el('strong', {}, p.name)),
       td('媒體', sources[p.source] || p.source, 'nowrap'),
-      td('篇數', el('span', { class: 'num' }, `${p.n} 篇`), 'nowrap'),
-      td('範例標題', p.sample || '', 'muted'),
+      td('篇數', el('a', { class: 'num', href: searchHref({ verdict: ['sponsored', 'exec', 'suspect', 'editorial'], range: '', source: p.source, author: p.name }), title: '在搜尋頁看他的全部文章' }, `${p.n} 篇`), 'nowrap'),
+      td('範例標題', p.url && safeUrl(p.url) !== '#' ? el('a', { href: safeUrl(p.url), target: '_blank', rel: 'noopener noreferrer' }, p.sample || p.url) : p.sample || '', 'muted'),
       td(
         null,
         [

@@ -66,7 +66,7 @@ export default async function hits() {
         td('判定', tag(h.verdict), 'nowrap'),
         td('標題', [el('a', { href: safeUrl(h.url), target: '_blank', rel: 'noopener noreferrer' }, h.title), el('span', { class: 'why' }, (h.reasons || []).join('；'))], 'title'),
         td('媒體', sources[h.source] || h.source, 'nowrap'),
-        td('作者', h.author || '—'),
+        td('作者', h.author && h.authorUrl && safeUrl(h.authorUrl) !== '#' ? el('a', { href: safeUrl(h.authorUrl), target: '_blank', rel: 'noopener noreferrer', title: '開啟媒體上的作者頁' }, h.author) : h.author || '—'),
         td('日期', el('span', { class: 'num' }, fmtDate(h.date)), 'nowrap'),
         td('產業／客戶', [...(h.industries || []), ...(h.clients || [])].join('、') || '—'),
         td(null, star(h), 'actions')

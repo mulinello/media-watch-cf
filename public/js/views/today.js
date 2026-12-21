@@ -1,7 +1,8 @@
 // 首頁（總覽）：KPI、今天要處理、各家趨勢與產業分布一定顯示；廣告主矩陣、檔期、今日清單與五家狀態收在可展開區塊
 import { el, td, table, safeUrl, icon } from '../dom.js';
 import { api } from '../api.js';
-import { heatmap, dotMatrix, gantt, legend, barList, sparkline, countUp } from '../charts.js';
+import { heatmap, dotMatrix, gantt, legend, barList, sparkline, countUp, drill } from '../charts.js';
+import { searchHref } from '../drill.js';
 import { fold } from '../ui.js';
 
 const RANGES = [7, 30, 90];
@@ -45,9 +46,10 @@ function delta(k) {
   return el('span', { class: 'delta' }, `${sign} ${Math.abs(d)}`, el('span', { class: 'muted' }, ` / 前期 ${k.prev}`));
 }
 
-function kpi(ic, label, value, unit, sub, spark) {
+function kpi(ic, label, value, unit, sub, spark, href, hint) {
   const n = countUp(el('span', { class: 'num' }), value, { once: !animated });
-  return el('section', { class: 'card kpi' }, el('h3', {}, el('span', { class: 'kpi-ic' }, icon(ic)), label), el('p', { class: 'kpi-v' }, n, el('span', { class: 'unit' }, unit)), el('div', { class: 'kpi-foot' }, sub, spark));
+  const card = el('section', { class: 'card kpi' }, el('h3', {}, el('span', { class: 'kpi-ic' }, icon(ic)), label, href ? el('span', { class: 'kpi-go', 'aria-hidden': 'true' }, '明細 ›') : null), el('p', { class: 'kpi-v' }, n, el('span', { class: 'unit' }, unit)), el('div', { class: 'kpi-foot' }, sub, spark));
+  return drill(card, href, hint);
 }
 
 function card(title, aside, ...body) {
@@ -104,14 +106,16 @@ export default async function today({ go, refreshNav, store }) {
   // 收錄滿 14 天才畫迷你趨勢線，之前改寫累積天數
   const spk = covDays >= 14 ? d.timeline.filter((t) => !t.partial).map((t) => t.total) : [];
   const k = d.kpi;
+  // 點數字下鑽：帶同一段期間到搜尋頁
+  const per = { from: r.from, to: r.to };
   const pct = Math.round((k.unidentified.share || 0) * 100);
   const kpis = el(
     'div',
     { class: 'kpis' },
-    kpi('megaphone', '確定廣編', k.sponsored.value, '篇', delta(k.sponsored), spk.length ? sparkline(spk) : covDays ? el('span', { class: 'label' }, `已累積 ${covDays} 天`) : null),
-    kpi('user', '高層專訪', k.exec.value, '篇', delta(k.exec)),
-    kpi('building', '廣告主', k.advertisers.value, '家', el('span', { class: 'delta' }, `客戶 ${k.advertisers.clients}・名單外 ${k.advertisers.outside}${k.advertisers.newcomers == null ? '' : `・本期新進 ${k.advertisers.newcomers}`}`, el('br'), el('span', { class: pct >= 30 ? 'warn' : 'muted' }, `另有 ${pct}% 的文章未辨識廣告主`))),
-    kpi('calendar', '進行中檔期', k.activeCampaigns.value, '檔', el('span', { class: 'delta muted' }, '近 14 天仍有新文的廣告主'))
+    kpi('megaphone', '確定廣編', k.sponsored.value, '篇', delta(k.sponsored), spk.length ? sparkline(spk) : covDays ? el('span', { class: 'label' }, `已累積 ${covDays} 天`) : null, searchHref({ verdict: 'sponsored', ...per }), `確定廣編 ${k.sponsored.value} 篇，看是哪些媒體與文章`),
+    kpi('user', '高層專訪', k.exec.value, '篇', delta(k.exec), null, searchHref({ verdict: 'exec', ...per }), `高層專訪 ${k.exec.value} 篇，看是哪些媒體與文章`),
+    kpi('building', '廣告主', k.advertisers.value, '家', el('span', { class: 'delta' }, `客戶 ${k.advertisers.clients}・名單外 ${k.advertisers.outside}${k.advertisers.newcomers == null ? '' : `・本期新進 ${k.advertisers.newcomers}`}`, el('br'), el('span', { class: pct >= 30 ? 'warn' : 'muted' }, `另有 ${pct}% 的文章未辨識廣告主`)), null, '#clients/advertisers', `廣告主 ${k.advertisers.value} 家，看廣告主帳本`),
+    kpi('calendar', '進行中檔期', k.activeCampaigns.value, '檔', el('span', { class: 'delta muted' }, '近 14 天仍有新文的廣告主'), null, '#clients/advertisers', `進行中檔期 ${k.activeCampaigns.value} 檔，看廣告主帳本`)
   );
   animated = true;
 
@@ -129,8 +133,8 @@ export default async function today({ go, refreshNav, store }) {
   );
   const trend = card(
     `各家${unitWord}確定廣編`,
-    el('span', { class: 'label' }, '格內數字＝篇數，顏色越深越多'),
-    tl.some((t) => t.total > 0) ? heatmap(tl, ids, names, { bucket: r.bucket }) : el('div', { class: 'empty' }, el('strong', {}, '這段期間沒有確定廣編'), '換長一點的期間看看'),
+    el('span', { class: 'label' }, '格內數字＝篇數，顏色越深越多；點格子看文章'),
+    tl.some((t) => t.total > 0) ? heatmap(tl, ids, names, { bucket: r.bucket, link: (sid, t) => searchHref({ verdict: 'sponsored', source: sid || undefined, from: t ? t.key : r.from, to: t ? t.end || t.key : r.to }) }) : el('div', { class: 'empty' }, el('strong', {}, '這段期間沒有確定廣編'), '換長一點的期間看看'),
     trendTable
   );
 
@@ -157,7 +161,7 @@ export default async function today({ go, refreshNav, store }) {
       ['var(--c-accent)', '客戶名單內'],
       ['var(--c-line-strong)', '名單外'],
     ]), el('button', { type: 'button', class: 'btn', onclick: () => go('advertisers') }, `全部 ${d.advertiserCount} 家`)),
-    d.advertisers.length ? dotMatrix(d.advertisers, ids, names) : el('p', { class: 'label' }, '這段期間還沒有辨識出廣告主'),
+    d.advertisers.length ? dotMatrix(d.advertisers, ids, names, { link: (a, sid) => searchHref({ verdict: ['sponsored', 'exec'], advertiser: a.name, source: sid || undefined, ...per }) }) : el('p', { class: 'label' }, '這段期間還沒有辨識出廣告主'),
     el('p', { class: 'label' }, `點越大篇數越多；依期間篇數排序，列出前 ${d.advertisers.length} 家。`)
   );
 
@@ -165,14 +169,14 @@ export default async function today({ go, refreshNav, store }) {
   const ganttCard = card(
     '檔期時間軸',
     el('span', { class: 'label' }, `期間內 ${camp.total} 檔${camp.total > camp.items.length ? `，列出 ${camp.items.length} 檔` : ''}；同一廣告主相隔 21 天內算同一檔`),
-    camp.items.length ? gantt(camp.items, r, names) : el('p', { class: 'label' }, '這段期間還沒有可推估的檔期（需辨識出廣告主）'),
+    camp.items.length ? gantt(camp.items, r, names, { link: (c) => searchHref({ verdict: ['sponsored', 'exec'], advertiser: c.advertiser, from: c.start, to: c.end }) }) : el('p', { class: 'label' }, '這段期間還沒有可推估的檔期（需辨識出廣告主）'),
     el('p', { class: 'label' }, '橘色為客戶、灰色為名單外；右端開口表示仍在進行。左端截斷表示檔期在期間前就開始。')
   );
 
   const indCard = card(
     '產業分布',
     null,
-    d.industries.length ? barList(d.industries.slice(0, 10).map((x) => ({ label: x.name, value: x.articles, color: x.name === '未分類' ? 'var(--c-line-strong)' : 'var(--c-ink)' }))) : el('p', { class: 'label' }, '這段期間沒有資料')
+    d.industries.length ? barList(d.industries.slice(0, 10).map((x) => ({ label: x.name, value: x.articles, color: x.name === '未分類' ? 'var(--c-line-strong)' : 'var(--c-ink)', href: x.name === '未分類' ? null : searchHref({ verdict: 'sponsored', industry: x.name, ...per }) }))) : el('p', { class: 'label' }, '這段期間沒有資料')
   );
 
   const status = card(
