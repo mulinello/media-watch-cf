@@ -82,9 +82,9 @@
     "minIntervalMs": 4000,
     "maxBlocks": 3,
     "sources": {
-      "bt": { "perStep": 8, "perDay": 1200, "missStop": 10, "maxSeq": 400 },
-      "bw": { "perStep": 2, "perDay": 300, "oldStop": 3, "maxWalk": 2000 },
-      "cw": { "perStep": 5, "perDay": 150, "oldStop": 3, "maxWalk": 6000, "browserReserveSeconds": 30 }
+      "bt": { "perStep": 8, "perDay": 1200, "missStop": 10, "maxSeq": 400, "writeBudget": 4000 },
+      "bw": { "perStep": 2, "perDay": 300, "oldStop": 3, "maxWalk": 2000, "writeBudget": 4000 },
+      "cw": { "perStep": 5, "perDay": 150, "oldStop": 3, "maxWalk": 6000, "browserReserveSeconds": 30, "writeBudget": 1500 }
     }
   },
   "notify": {
