@@ -24,7 +24,7 @@
     "ADMIN_EMAILS": "stephench.tsai@gmail.com",
     // 改版前的登入名單：第一次登入時自動建為「業務」，之後以「帳號管理」頁為準。新同仁直接在帳號管理頁加，不必改這裡。
     // Cloudflare Access 政策要允許這些人通過 Google 登入（見 README「多人使用」）。
-    "ALLOWED_EMAILS": "stephench.tsai@gmail.com,nomowho@gmail.com,weitingwang13@gmail.com,gogococonut@gmail.com,estelle.chou@gmail.com,kiwiwamsn@gmail.com",
+    "ALLOWED_EMAILS": "stephench.tsai@gmail.com,nomowho@gmail.com,weitingwang13@gmail.com,gogococonut@gmail.com,estelle.chou@gmail.com,kiwiwamsn@gmail.com,super0745@gmail.com",
     // Access 應用程式「media-watch - Cloudflare Workers」的 AUD 標籤（公開值，不是 secret）
     "ACCESS_AUD": "93430f15ff91a4de1f944f4691793287cef6fef2f8ef197b07a31d75910ed7d3",
     // Zero Trust 的 team domain（公開值）
