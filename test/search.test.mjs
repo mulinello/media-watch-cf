@@ -4,6 +4,9 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import SETTINGS from '../config/settings.json' with { type: 'json' };
+import SIGNALS from '../config/signals.json' with { type: 'json' };
+import CLIENTS from '../config/clients.json' with { type: 'json' };
+import AUTHORS from '../config/authors.json' with { type: 'json' };
 import { tokens, indexText, parseQuery, parseFilters, buildWhere, fold, ftsRowid, textHash, cutBytes } from '../src/core/search.js';
 import { applyOverride, splitAdvertisers, overrideAdvertisers } from '../src/core/overrides.js';
 import { judge, save } from '../src/pipeline.js';
@@ -252,4 +255,16 @@ test('D1：改判定不帶說明時沿用資料庫當下的說明', async () => 
   const o = await db.getOverride(id);
   assert.equal(o.note, '主管寫的說明');
   assert.equal(o.verdict, 'sponsored');
+});
+
+test('2026-12-21 復核：品牌專輯存檔判廣編但不寫帳本', () => {
+  const rt = { ctx: { signals: SIGNALS, clients: CLIENTS, authors: AUTHORS, overrides: new Map() }, settings: { sources: { storm: { campaignBaseline: '2026-12-14' } } } };
+  const base = { source: 'storm', url: 'https://events.storm.mg/campaign/sinyi/', id: 'events.storm.mg/campaign/sinyi', title: '信義房屋品牌專輯', zone: true, authorProvided: false };
+  const old = judge(rt, { ...base, firstSeen: '2026-12-13T02:00:00Z' });
+  assert.equal(old.verdict, 'sponsored');
+  assert.equal(old.archive, true);
+  assert.deepEqual(old.advertisers, []);
+  const fresh = judge(rt, { ...base, firstSeen: '2026-12-28T02:00:00Z' });
+  assert.equal(fresh.archive, false);
+  assert.ok(fresh.advertisers.length >= 1);
 });

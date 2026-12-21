@@ -26,6 +26,7 @@
       "newsSitemap": "https://www.storm.mg/sitemaps/1/article-news-1.xml",
       "campaignPage": "https://www.storm.mg/special-campaign",
       "campaignWeekday": 1,
+      "campaignBaseline": "2026-12-14",
       "dailyMax": 500
     },
     "bt": {

@@ -53,7 +53,7 @@ const storm = {
     const weekday = new Date(Date.now() + 8 * 3600e3).getUTCDay();
     if (s.campaignPage && weekday === s.campaignWeekday && (await browserAvailable(rt))) {
       try {
-        const [p] = await renderPages(rt, [s.campaignPage], { linkPattern: /events\.storm\.mg|storm\.mg\/(article|special)/ });
+        const [p] = await renderPages(rt, [s.campaignPage], { linkPattern: /events\.storm\.mg|storm\.mg\/special/ });
         for (const l of p.links || []) {
           if (/\.(jpe?g|png|gif|webp|svg)(\?|$)/i.test(l.url)) continue;
           items.push({ url: l.url.split('#')[0], title: norm(l.text), date: null, source: 'storm', zone: true, prefetched: true, authorProvided: false });
