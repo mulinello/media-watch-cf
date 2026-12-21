@@ -70,7 +70,7 @@
     }
   },
   "browser": { "dailySecondsBudget": 560 },
-  "probe": { "retryDays": [1, 2, 3, 5, 7, 10, 14, 21, 30], "maxLeases": 12, "gapMax": 400, "keepDays": 60 },
+  "probe": { "retryDays": [1, 2, 3, 5, 7, 10, 14, 21, 30], "maxLeases": 12, "gapMax": 400, "keepDays": 60, "maxJump": 500 },
   "backfill": {
     "enabled": true,
     "autoStart": true,

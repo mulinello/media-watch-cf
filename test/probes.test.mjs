@@ -321,3 +321,32 @@ test('鏈被接上後，晚到的舊訊息不會變成第二條鏈', async () =>
   await handleBackfill(env, old);
   assert.equal(sent.length, n, '舊 token 的訊息直接略過');
 });
+
+test('另一個編號系列（跳太遠）不推游標；商周首頁上的遠編號不拿來決定探測範圍', async () => {
+  const d1 = new FakeD1();
+  const rt = mkRt(d1);
+  await rt.db.setState('cursor:bw-indep', { id: 1008342 });
+  await recordProbes(rt, 'bw', [{ pid: 6025142, found: true }, { pid: 1008344, found: true }]);
+  assert.equal((await rt.db.getState('cursor:bw-indep')).id, 1008344);
+  const f = stubFetch({ 'www.businessweekly.com.tw/': '<a href="/focus/indep/6025142">x</a>' });
+  try {
+    const items = await SOURCES.bw.discover(rt);
+    const probes = items.filter((i) => i.probe).map((i) => i.pid);
+    assert.equal(Math.max(...probes), 1008344 + SETTINGS.sources.bw.indepProbeMax);
+  } finally {
+    f.restore();
+  }
+});
+
+test('migration 0010：把被遠編號推走的商周游標拉回主系列', async () => {
+  const d1 = new FakeD1();
+  const db = new DB(d1);
+  await db.setState('cursor:bw-indep', { id: 6025142 });
+  await db.setState('backfill:bw', { status: 'stopped', next: 6025142 });
+  d1.db.exec(readFileSync(new URL('../migrations/0010_bw_cursor_fix.sql', import.meta.url), 'utf8'));
+  assert.equal((await db.getState('cursor:bw-indep')).id, 1008342);
+  assert.equal((await db.getState('backfill:bw')).next, 1008342);
+  await db.setState('cursor:bw-indep', { id: 1008400 });
+  d1.db.exec(readFileSync(new URL('../migrations/0010_bw_cursor_fix.sql', import.meta.url), 'utf8'));
+  assert.equal((await db.getState('cursor:bw-indep')).id, 1008400, '正常值不動');
+});
