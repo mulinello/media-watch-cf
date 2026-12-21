@@ -85,7 +85,10 @@ export async function recordProbes(rt, source, outcomes) {
   const found = outcomes.filter((o) => o.found).map((o) => o.pid);
   const known = new Set(outcomes.map((o) => o.pid));
   const before = (await rt.db.getState(p.cursor))?.id || 0;
-  const maxFound = found.length ? Math.max(...found) : 0;
+  // 跳太遠的編號是另一個編號系列（例：商周 focus/indep/6025142），標記找到但不推游標，否則逐號探測整個停擺
+  const jump = cfg.maxJump || 500;
+  const near = found.filter((pid) => !before || pid <= before + jump);
+  const maxFound = near.length ? Math.max(...near) : 0;
   const cursor = Math.max(before, maxFound);
   const stmts = [];
   if (maxFound > before) {
