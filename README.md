@@ -34,6 +34,17 @@
 
 之後每次 push 到 main，Cloudflare 會自動重新部署。
 
+### 上線防護
+
+- 部署前必過檢查：`npm run deploy` 先跑 `scripts/predeploy.mjs`（lint＋單元測試），沒過就停止，不套遷移、不部署，正式站維持原版本。Workers Builds 的建置紀錄會顯示失敗原因，GitHub 上該 commit 的「Workers Builds」檢查呈紅色。
+- main 分支保護：設定檔在 `.github/branch-protection.json`。所有變更都要走 PR，GitHub Actions「代碼檢核」的 `check` 通過才能合併，管理員也不例外；禁止 force push 與刪除 main。不要求審核人數，也不要求分支先追上 main，並行的 PR 可以各自合併。repo 管理員可用以下指令套用或重設：
+
+  ```bash
+  gh api -X PUT repos/<owner>/<repo>/branches/main/protection --input .github/branch-protection.json
+  ```
+
+  或在 GitHub repo 的 Settings → Branches → Add branch protection rule，Branch name pattern 填 `main`，勾 Require a pull request before merging（Required approvals 設 0）、Require status checks to pass（搜尋並加入 `check`）、Do not allow bypassing the above settings。
+
 ## 日常使用
 
 | 網址 | 用途 |

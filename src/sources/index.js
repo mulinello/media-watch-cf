@@ -6,6 +6,8 @@ import { politeFetch } from '../net/http.js';
 import { renderPages, browserAvailable } from '../net/browser.js';
 import { parseArticle, parseSitemap, absLinks, decode, headAuthor, BT_SOURCE_DONE } from '../core/parse.js';
 import { norm, authorKind } from '../core/classify.js';
+import { frontierIds } from '../core/probes.js';
+import { dueRetries } from '../probes.js';
 
 // 作者是這幾種時，光看 head 判斷不了，才續讀內文找「本文為廣編」「委刊」等字樣
 const NEEDS_BODY = new Set(['unknown', 'none', 'org-weak', 'team']);
@@ -94,6 +96,26 @@ const bt = {
       .map((x) => ({ ...x, source: 'bt' }));
   },
   fetch: (rt, item) => fetchArticle(rt, item, headThenBody(rt, 'bt')),
+  /**
+   * 回補：依編號（YYYYMMDD＋四位流水號）讀一篇。網址的分類代碼錯了網站會轉到正確分類，
+   * 編號不存在會轉回首頁；先只看轉址標頭，不存在就不下載首頁。
+   */
+  async byId(rt, pid) {
+    const url = `https://www.businesstoday.com.tw/article/category/${rt.settings.sources.bt.anyCategory || 80392}/post/${pid}`;
+    const first = await politeFetch(rt, url, { redirect: 'manual', stopAt: headThenBody(rt, 'bt') });
+    if (first.robots) return null;
+    let r = first;
+    let target = url;
+    if (first.redirected !== undefined) {
+      const next = first.redirected ? new URL(first.redirected, url).toString() : '';
+      if (!BT_POST.test(next)) return null;
+      target = next;
+      r = await politeFetch(rt, target, { stopAt: headThenBody(rt, 'bt') });
+    }
+    if (r.robots || r.status !== 200) return null;
+    const art = parseArticle(r.text, 'bt', rt.ctx.signals);
+    return art?.title ? { art, url: r.finalUrl || target } : null;
+  },
 };
 
 // ---------- 商業周刊：首頁 ＋ 廣編（/indep/）編號探測 ----------
@@ -111,34 +133,43 @@ const bw = {
         continue;
       }
       for (const u of absLinks(r.text, p, BW_ART)) {
-        items.set(u, { url: u, source: 'bw' });
-        if (/\/indep\//.test(u)) maxIndep = Math.max(maxIndep, idNum(u, BW_ART));
+        const indep = /\/indep\//.test(u);
+        items.set(u, { url: u, source: 'bw', ...(indep ? { pid: idNum(u, BW_ART) } : {}) });
+        if (indep) maxIndep = Math.max(maxIndep, idNum(u, BW_ART));
       }
     }
-    // 廣編編號連續，從上次找到的最大編號往後探測，取代 Firecrawl map 與搜尋
+    // 廣編編號連續：從游標（確認存在的最大編號）往後逐號探測，不跳號；首頁上更大的編號只用來決定要探多遠。
+    // 游標只在抓到文章後前進（見 probes.js recordProbes），中間沒抓到的編號進待補清單回頭重探。
     const cur = (await rt.db.getState('cursor:bw-indep'))?.id || s.indepSeedId;
-    const start = Math.max(cur, maxIndep) + 1;
-    for (let id = start; id < start + s.indepProbeMax; id++) {
+    const homeIds = new Set([...items.values()].map((i) => i.pid).filter(Boolean));
+    const top = Math.max(cur, maxIndep) + s.indepProbeMax;
+    for (const id of frontierIds({ cursor: cur, top, cap: s.indepFrontierMax || 40 })) {
+      if (homeIds.has(id)) continue;
       items.set(`probe:${id}`, { url: `https://www.businessweekly.com.tw/${s.indepChannels[0]}/indep/${id}`, source: 'bw', probe: 'bw-indep', pid: id });
     }
-    if (maxIndep > cur) await rt.db.setState('cursor:bw-indep', { id: maxIndep });
+    for (const id of await dueRetries(rt, 'bw', s.retryMax ?? 20)) {
+      items.set(`probe:${id}`, { url: `https://www.businessweekly.com.tw/${s.indepChannels[0]}/indep/${id}`, source: 'bw', probe: 'bw-indep', pid: id, retry: true });
+    }
     return [...items.values()];
   },
   async fetch(rt, item) {
     const stopAt = /id=["']gtm_isAD["'][^>]*>/i;
     if (item.probe !== 'bw-indep') return fetchArticle(rt, item, stopAt);
-    // 不知道頻道：依序試，頻道錯會轉址到 /WebSite/Error404，用 manual 轉址只看標頭不下載內容
+    // 不知道頻道：依序試，頻道錯會轉址到 /WebSite/Error404，用 manual 轉址只看標頭不下載內容。
+    // 游標不在這裡推進：由 pipeline 收齊這塊的結果後交給 recordProbes。
     for (const ch of rt.settings.sources.bw.indepChannels) {
       const url = `https://www.businessweekly.com.tw/${ch}/indep/${item.pid}`;
       const r = await politeFetch(rt, url, { redirect: 'manual', stopAt });
-      if (r.status === 200 && !/Error404/i.test(r.text.slice(0, 2000))) {
-        const cur = (await rt.db.getState('cursor:bw-indep'))?.id || 0;
-        if (item.pid > cur) await rt.db.setState('cursor:bw-indep', { id: item.pid });
-        return { ...parseArticle(r.text, 'bw', rt.ctx.signals), url };
-      }
+      if (r.robots) return { robots: true };
+      if (r.status === 200 && !/Error404/i.test(r.text.slice(0, 2000))) return { ...parseArticle(r.text, 'bw', rt.ctx.signals), url };
       if (r.status === 404) return null;
     }
     return null;
+  },
+  /** 回補：依編號讀一篇（同探測），回傳 { art, url } 或 null */
+  async byId(rt, pid) {
+    const art = await bw.fetch(rt, { source: 'bw', probe: 'bw-indep', pid, url: '' });
+    return art && !art.robots ? { art, url: art.url } : null;
   },
   chunkSize: 4, // 探測一個編號最多試 6 個頻道，壓在每次 50 個外部請求以內
 };
@@ -176,17 +207,20 @@ const cw = {
       if (!e.blocked && !e.rateLimited && !e.quota) throw e;
       rt.warn(`首頁讀不到（${e.status || e.message}），改用上次進度盲探`);
     }
+    // 游標＝確認存在的最大編號，只在抓到文章後前進（probes.js recordProbes）。
+    // 從首頁最大編號往回探到游標；落後太多時先探最新 probeMax 篇，其餘在游標前進時登記為待補，不再默默略過。
     const saved = (await rt.db.getState('cursor:cw'))?.id;
     const cur = saved || Math.max(s.seedId, homeMax) - s.firstRunBack;
-    const top = homeMax || cur + s.probeMax; // 首頁讀不到時只能從上次進度往後盲探
-    const start = Math.max(cur, top - s.probeMax);
-    if (top - cur > s.probeMax) rt.warn(`落後 ${top - cur} 篇，只探最新 ${s.probeMax} 篇`);
-    const items = [];
-    for (let id = top; id > start; id--) items.push({ url: `https://www.cw.com.tw/article/${id}`, source: 'cw', probe: 'cw-id', pid: id });
-    if (homeMax) await rt.db.setState('cursor:cw', { id: top });
+    if (!saved) await rt.db.setState('cursor:cw', { id: cur });
+    const top = homeMax || cur + (s.blindAhead || 30); // 首頁讀不到時只能從游標往後盲探
+    if (top - cur > s.probeMax) rt.warn(`落後 ${top - cur} 篇，先探最新 ${s.probeMax} 篇，其餘排入待補清單`);
+    const items = frontierIds({ cursor: cur, top, cap: s.probeMax, order: 'desc' }).map((id) => ({ url: `https://www.cw.com.tw/article/${id}`, source: 'cw', probe: 'cw-id', pid: id }));
+    for (const id of await dueRetries(rt, 'cw', s.retryMax ?? 40)) items.push({ url: `https://www.cw.com.tw/article/${id}`, source: 'cw', probe: 'cw-id', pid: id, retry: true });
     return items; // 新到舊，額度不夠時先處理最新的
   },
   fetch: (rt, item) => fetchArticle(rt, item, cwStop),
+  /** 回補：一個 Browser Run 工作階段讀一組編號 */
+  byIds: (rt, pids) => cwFetchAll(rt, pids.map((pid) => ({ url: `https://www.cw.com.tw/article/${pid}`, source: 'cw', pid }))),
   // browserDirect 時整塊用一個 Browser Run 工作階段讀完（見 pipeline fetchAllChunk）
   useFetchAll: (rt) => Boolean(rt.settings.sources.cw.browserDirect && rt.env.BROWSER),
   fetchAll: (rt, items) => cwFetchAll(rt, items),

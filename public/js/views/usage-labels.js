@@ -27,6 +27,7 @@ export const ACTION = {
   author: '歸類作者',
   'clients.save': '儲存客戶名單',
   scan: '手動掃描',
+  backfill: '回補控制',
   'user.add': '新增帳號',
   'user.update': '修改帳號',
   'dept.add': '新增部門',
