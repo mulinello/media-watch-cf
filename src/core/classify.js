@@ -88,6 +88,21 @@ export function authorKind(author, ctx) {
 // 風傳媒 JSON-LD 的作者若連到站內作者頁，視為自家寫手（還原測試報告第七節第 6 點）
 const hasStaffProfile = (item) => item.staffProfile || (item.source === 'storm' && /storm\.mg\/(author|authors|writer)\//i.test(item.authorUrl || ''));
 
+// 風傳媒品牌專輯頁上的導覽列、熱門新聞也是 storm.mg/article 連結，只有活動微網站與 /special 才算專區
+// （2026-12-21 復核：15 篇一般新聞因此被判廣編）
+const STORM_ZONE = /^https?:\/\/(events\.storm\.mg\/|www\.storm\.mg\/special)/i;
+export const zoneTrusted = (item) => !!item.zone && (item.source !== 'storm' || STORM_ZONE.test(item.url || ''));
+
+/**
+ * 品牌專輯的存檔：沒有發布日期、而且在 baseline 那天（第一次掃專區）以前就看到的活動微網站，
+ * 是專區歷年累積的舊活動，不是統計期間的新廣編。仍判廣編、可搜尋，但不進帳本。
+ */
+export function isZoneArchive(item, baseline) {
+  if (!baseline || !zoneTrusted(item) || item.date) return false;
+  const seen = String(item.firstSeen || '').slice(0, 10);
+  return !!seen && seen <= baseline;
+}
+
 // ---------- 判定 ----------
 /**
  * item: { source, url, title, summary, author, authorProvided, badge, zone, body, date }
@@ -107,7 +122,7 @@ export function classify(item, ctx) {
     reasons.push(`官方徽章：${item.badge === true ? '是' : item.badge}`);
     return finish('sponsored', 100);
   }
-  if (item.zone) strong.push('來自廣編專區');
+  if (zoneTrusted(item)) strong.push('來自廣編專區');
   if (ak.kind === 'sponsored-roster') strong.push('作者在廣編名冊');
   if (ak.kind === 'sponsored-phrase') strong.push('作者欄含廣編詞組');
   if (ak.kind === 'org-strong') strong.push(`作者是機構名（${ak.part}）`);

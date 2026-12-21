@@ -4,21 +4,31 @@
 // 新增一家媒體：在這裡加一個物件，並把網域加進 config/settings.json 的 allowedHosts。
 import { politeFetch } from '../net/http.js';
 import { renderPages, browserAvailable } from '../net/browser.js';
-import { parseArticle, parseSitemap, absLinks, decode, headAuthor } from '../core/parse.js';
+import { parseArticle, parseSitemap, absLinks, decode, headAuthor, BT_SOURCE_DONE } from '../core/parse.js';
 import { norm, authorKind } from '../core/classify.js';
 
 // 作者是這幾種時，光看 head 判斷不了，才續讀內文找「本文為廣編」「委刊」等字樣
 const NEEDS_BODY = new Set(['unknown', 'none', 'org-weak', 'team']);
 /** 先讀到 </head>；作者不是已知記者（或媒體自家記者頁）時，續讀到 </article> 或上限為止 */
+// 今周刊廣編：作者欄是廣編名冊，出資者在標題下方「XX 提供」，多讀約 15 KB 到那一欄為止（不占續讀配額）
+const SPONSOR_KINDS = new Set(['sponsored-roster', 'sponsored-phrase']);
 export const headThenBody = (rt, source) => () => {
   let headLen = 0;
+  let sponsorOnly = false;
   return {
     test(win, full) {
+      if (sponsorOnly) return BT_SOURCE_DONE.test(full.slice(headLen)) || full.length - headLen > 40000;
       if (!headLen) {
         if (!/<\/head>/i.test(win)) return false;
         const { author, authorUrl } = headAuthor(full);
         const staff = source === 'storm' && /storm\.mg\/(author|authors|writer)\//i.test(authorUrl);
-        if (staff || !NEEDS_BODY.has(authorKind(author, rt.ctx).kind)) return true;
+        const kind = authorKind(author, rt.ctx).kind;
+        if (source === 'bt' && SPONSOR_KINDS.has(kind)) {
+          headLen = full.length;
+          sponsorOnly = true;
+          return BT_SOURCE_DONE.test(full);
+        }
+        if (staff || !NEEDS_BODY.has(kind)) return true;
         // 每批最多續讀幾篇：記者名冊還沒收斂時（上線初期）避免整批都下載內文
         if ((rt.stats.bodyReads || 0) >= (rt.settings.bodyReadPerChunk ?? 4)) return true;
         headLen = full.length;
@@ -53,7 +63,7 @@ const storm = {
     const weekday = new Date(Date.now() + 8 * 3600e3).getUTCDay();
     if (s.campaignPage && weekday === s.campaignWeekday && (await browserAvailable(rt))) {
       try {
-        const [p] = await renderPages(rt, [s.campaignPage], { linkPattern: /events\.storm\.mg|storm\.mg\/(article|special)/ });
+        const [p] = await renderPages(rt, [s.campaignPage], { linkPattern: /events\.storm\.mg|storm\.mg\/special/ });
         for (const l of p.links || []) {
           if (/\.(jpe?g|png|gif|webp|svg)(\?|$)/i.test(l.url)) continue;
           items.push({ url: l.url.split('#')[0], title: norm(l.text), date: null, source: 'storm', zone: true, prefetched: true, authorProvided: false });

@@ -26,12 +26,14 @@
       "newsSitemap": "https://www.storm.mg/sitemaps/1/article-news-1.xml",
       "campaignPage": "https://www.storm.mg/special-campaign",
       "campaignWeekday": 1,
+      "campaignBaseline": "2026-12-14",
       "dailyMax": 500
     },
     "bt": {
       "name": "今周刊",
       "enabled": true,
       "newsSitemap": "https://www.businesstoday.com.tw/news-sitemap.xml",
+      "sponsorBackfill": 40,
       "dailyMax": 300
     },
     "bw": {

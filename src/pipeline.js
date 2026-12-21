@@ -3,7 +3,7 @@
 import SETTINGS from '../config/settings.json' with { type: 'json' };
 import { DB } from './db.js';
 import { SOURCES } from './sources/index.js';
-import { classify, shouldKeep, gate, inWindow, idOf } from './core/classify.js';
+import { classify, shouldKeep, gate, inWindow, idOf, isZoneArchive } from './core/classify.js';
 import { advertisersOf, clientIndex } from './core/advertisers.js';
 import { applyOverride, overrideAdvertisers } from './core/overrides.js';
 
@@ -66,6 +66,14 @@ export async function handleDiscover(env, { source, day }) {
   if (fresh.length > max) {
     rt.warn(`新網址 ${fresh.length} 篇超過每日上限 ${max}，只處理前 ${max} 篇`);
     fresh = fresh.slice(0, max);
+  }
+  // 已收錄但還沒讀過出資者欄的廣編，排在新網址後面補讀（每日上限 sponsorBackfill）
+  const bfMax = rt.settings.sources[source].sponsorBackfill || 0;
+  if (bfMax) {
+    const since = new Date(Date.now() - rt.settings.windowDays * 86400e3).toISOString();
+    const back = (await rt.db.sponsorBackfill(source, since, bfMax)).filter((i) => !fresh.some((f) => f.url === i.url));
+    fresh = fresh.concat(back);
+    rt.stats.backfill = back.length;
   }
   const size = src.chunkSize || rt.settings.chunkSize;
   const msgs = [];
@@ -162,6 +170,9 @@ export function judge(rt, item) {
   const out = { ...item, ...c, manual: !!c.manual, kept: shouldKeep(c, rt.settings) };
   rt.idx ||= clientIndex(rt.ctx.clients);
   out.advertisers = overrideAdvertisers(out, ov, rt.idx) || advertisersOf(out, rt.ctx, rt.idx);
+  // 品牌專輯歷年存檔不算統計期間的廣編（人工更正過的照人工）
+  out.archive = !ov && isZoneArchive(out, rt.settings?.sources?.[out.source]?.campaignBaseline);
+  if (out.archive) out.advertisers = [];
   return out;
 }
 

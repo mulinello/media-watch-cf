@@ -32,6 +32,14 @@ export class DB {
   }
 
   /** 回傳已存在的 id 集合；D1 單句參數上限 100，分批查 */
+  /** 今周刊廣編還沒讀過「XX 提供」欄的（上線前收錄的舊文章），補讀用 */
+  async sponsorBackfill(source, since, limit = 60) {
+    const { results } = await this.d1
+      .prepare("SELECT url, title, date, first_seen FROM articles WHERE source = ? AND verdict = 'sponsored' AND sponsor IS NULL AND first_seen >= ? ORDER BY first_seen DESC LIMIT ?")
+      .bind(source, since, limit)
+      .all();
+    return results.map((r) => ({ url: r.url, title: r.title, date: r.date, firstSeen: r.first_seen, source }));
+  }
   async existingIds(ids) {
     const found = new Set();
     for (let i = 0; i < ids.length; i += 90) {
@@ -64,13 +72,14 @@ export class DB {
     return this.d1
       .prepare(
         `INSERT INTO articles (id, source, url, title, author, author_url, date, summary, badge, zone, body_marks,
-           verdict, score, reasons, industries, clients, pending_author, kept, first_seen, fetched_at, fts_hash)
-         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+           verdict, score, reasons, industries, clients, pending_author, kept, first_seen, fetched_at, fts_hash, sponsor)
+         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
          ON CONFLICT(id) DO UPDATE SET title=excluded.title, author=excluded.author, author_url=excluded.author_url,
            date=COALESCE(excluded.date, articles.date), summary=excluded.summary, badge=excluded.badge, zone=excluded.zone,
            body_marks=excluded.body_marks, verdict=excluded.verdict, score=excluded.score, reasons=excluded.reasons,
            industries=excluded.industries, clients=excluded.clients, pending_author=excluded.pending_author,
-           kept=excluded.kept, fetched_at=excluded.fetched_at, fts_hash=excluded.fts_hash`
+           kept=excluded.kept, fetched_at=excluded.fetched_at, fts_hash=excluded.fts_hash,
+           sponsor=COALESCE(excluded.sponsor, articles.sponsor)`
       )
       .bind(
         a.id,
@@ -93,7 +102,8 @@ export class DB {
         a.kept ? 1 : 0,
         a.firstSeen || now(),
         now(),
-        a.ftsHash || null
+        a.ftsHash || null,
+        a.sponsor || null
       );
   }
   /** 帳本：先刪這篇的舊對應再寫新的，判定改變（例如降為一般報導）時自動移出 */
@@ -248,6 +258,7 @@ export class DB {
       kept: !!r.kept,
       firstSeen: r.first_seen,
       ftsHash: r.fts_hash || null,
+      sponsor: r.sponsor ?? null,
     };
   }
 

@@ -107,3 +107,21 @@ test('一般報導只在指定產業保留', () => {
   assert.equal(shouldKeep({ verdict: 'editorial', industries: ['能源'] }, { keepEditorialIndustries: ['能源'] }), true);
   assert.equal(shouldKeep({ verdict: 'editorial', industries: ['金融'] }, { keepEditorialIndustries: ['能源'] }), false);
 });
+
+test('2026-12-21 復核：風傳媒品牌專輯頁上的一般新聞連結不算廣編專區', async () => {
+  const { zoneTrusted } = await import('../src/core/classify.js');
+  const S = (o) => classify({ source: 'storm', title: '鄭麗文喊別網內互打', summary: '', author: '', authorProvided: false, zone: true, ...o }, ctx);
+  assert.equal(S({ url: 'https://www.storm.mg/article/11190514' }).verdict, 'editorial');
+  assert.equal(S({ url: 'https://events.storm.mg/campaign/sinyi/' }).verdict, 'sponsored');
+  assert.equal(zoneTrusted({ source: 'storm', zone: true, url: 'https://www.storm.mg/special/abc' }), true);
+  assert.equal(zoneTrusted({ source: 'cw', zone: true, url: 'https://www.cw.com.tw/article/1' }), true);
+});
+
+test('2026-12-21 復核：品牌專輯歷年存檔（無日期、baseline 前看到）不進統計', async () => {
+  const { isZoneArchive } = await import('../src/core/classify.js');
+  const it = { source: 'storm', zone: true, url: 'https://events.storm.mg/campaign/2018-trplus/', date: null };
+  assert.equal(isZoneArchive({ ...it, firstSeen: '2026-12-13T01:02:03Z' }, '2026-12-14'), true);
+  assert.equal(isZoneArchive({ ...it, firstSeen: '2026-12-21T01:02:03Z' }, '2026-12-14'), false, '之後新出現的活動照算');
+  assert.equal(isZoneArchive({ ...it, date: '2026-12-01', firstSeen: '2026-12-13' }, '2026-12-14'), false, '有日期的照日期算');
+  assert.equal(isZoneArchive({ ...it, firstSeen: '2026-12-13' }, null), false);
+});
