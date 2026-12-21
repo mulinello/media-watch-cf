@@ -190,7 +190,7 @@ async function loadDetail(name, box, users, refresh) {
                 el(
                   'li',
                   {},
-                  k.active ? chip('進行中', 'good') : null,
+                  k.active ? chip('進行中', 'accent') : null,
                   el('b', { class: 'num' }, ` ${k.start} 至 ${k.end}`),
                   ` ${k.n} 篇`,
                   k.theme ? `，主題：${k.theme}` : '',

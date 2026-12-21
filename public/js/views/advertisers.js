@@ -5,7 +5,7 @@ import { el, td, table, safeUrl, fmtDate, empty, tag } from '../dom.js';
 import { api } from '../api.js';
 
 const FLAG = {
-  new: ['新進', 'good', '近 30 天第一次出現在任何競媒'],
+  new: ['新進', 'accent', '近 30 天第一次出現在任何競媒'],
   switch: ['換媒體', 'exec', '近 30 天出現在以前沒投過的媒體'],
   stopped: ['停投', 'editorial', '超過 60 天沒有出現'],
   candidate: ['名單外', 'suspect', '不在客戶名單，可能是潛在客戶'],
@@ -32,7 +32,7 @@ export default async function advertisers({ go }) {
       .map(([s, n]) => `${sources[s] || s} ${n}`)
       .join('・');
   const range = (c) => (c.start === c.end ? c.start.slice(5) : `${c.start.slice(5)}–${c.end.slice(5)}`);
-  const runTag = () => el('span', { class: 'tag good', title: '最近一篇在 14 天內' }, '進行中');
+  const runTag = () => el('span', { class: 'tag accent', title: '最近一篇在 14 天內' }, '進行中');
 
   // 列表上的「最近檔期」：主題＋走期＋篇數
   const latest = (a) => {

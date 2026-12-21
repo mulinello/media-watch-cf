@@ -125,13 +125,27 @@ function nearest(html, start, end) {
   return b ? b[b.length - 1] : null;
 }
 
+/**
+ * 整理標題：去掉開頭的分隔符號，再去掉結尾的「 - 網站名」「｜網站名」。
+ * 有些官網文章頁的 og:title 只有「 - E.SUN FHC」，整理後不足 6 字就回空字串，交給列表頁標題。
+ */
+export function cleanTitle(t, site = '') {
+  let s = String(t || '').replace(/\s+/g, ' ').trim();
+  // 開頭就是分隔符號（「 - E.SUN FHC」）表示文章名是空的，後面只剩網站名
+  if (/^[-–—|｜:：·•]/.test(s)) return '';
+  // 只去掉看得出是網站名的結尾：純英文品牌（E.SUN FHC）或與來源名稱相同，避免誤切「A - B 合作」這類標題
+  const cut = s.match(/^(.*\S)\s*(?:\s[-–—|]\s|｜)\s*([^-–—|｜]{1,40})$/);
+  if (cut && cut[1].length >= 6 && (/^[A-Za-z0-9 .&',]+$/.test(cut[2].trim()) || (site && cut[2].trim() === site))) s = cut[1].trim();
+  return s.length >= 6 ? s : '';
+}
+
 /** 文章頁：標題、日期、內文節錄 */
 export function parseDetail(html, maxChars = 1800) {
   const ld = jsonLd(html).find((x) => /Article|BlogPosting|Report|WebPage/.test([].concat(x?.['@type'] || []).join(','))) || null;
   const og = meta(html, 'og:title');
   const h1 = (html.match(/<h1[^>]*>([\s\S]*?)<\/h1>/i) || [])[1];
   const titleTag = (html.match(/<title[^>]*>([\s\S]*?)<\/title>/i) || [])[1];
-  const title = strip(ld?.headline || og || h1 || titleTag || '').slice(0, 200);
+  const title = cleanTitle([ld?.headline, og, h1, titleTag].map((x) => strip(x || '')).find((x) => cleanTitle(x)) || '').slice(0, 200);
   const dateRaw = ld?.datePublished || meta(html, 'article:published_time') || meta(html, 'pubdate') || meta(html, 'date') || null;
   let body = html
     .replace(/<(script|style|noscript|svg|nav|header|footer|form|aside)\b[\s\S]*?<\/\1>/gi, ' ')

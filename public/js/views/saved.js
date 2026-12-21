@@ -5,7 +5,7 @@ import { api } from '../api.js';
 export default async function saved() {
   const rows = await api('/api/saved');
   const head = el('h2', {}, `已收藏 ${rows.length} 篇`);
-  if (!rows.length) return el('div', {}, head, empty('還沒有收藏', '在「監控」列表按星號收藏，收藏的文章不受 30 天視窗清除。'));
+  if (!rows.length) return el('div', {}, head, empty('還沒有收藏', '在「搜尋」或「市場／最新廣編」按星號收藏，收藏的文章不受 30 天視窗清除。'));
   const exp = (fmt, text) => el('a', { class: 'btn', href: `/api/export?format=${fmt}`, download: `競媒廣編收藏.${fmt === 'csv' ? 'csv' : 'md'}` }, icon('download'), text);
   return el(
     'div',

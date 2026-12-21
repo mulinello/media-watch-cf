@@ -180,7 +180,7 @@ export function gantt(items, range, names) {
     const row = el(
       'div',
       { class: 'g-row' },
-      el('span', { class: 'g-name' }, el('b', {}, c.advertiser), c.active ? el('span', { class: 'tag good' }, '進行中') : null, el('span', { class: 'label' }, `${c.theme ? `${c.theme}・` : ''}${c.n} 篇・${Object.keys(c.bySource || {}).length} 家媒體`)),
+      el('span', { class: 'g-name' }, el('b', {}, c.advertiser), c.active ? el('span', { class: 'tag accent' }, '進行中') : null, el('span', { class: 'label' }, `${c.theme ? `${c.theme}・` : ''}${c.n} 篇・${Object.keys(c.bySource || {}).length} 家媒體`)),
       el('span', { class: 'g-track' }, bar)
     );
     row.addEventListener('pointermove', (e) => showTip(e, `${c.advertiser}${c.theme ? `：${c.theme}` : ''}`, rows));

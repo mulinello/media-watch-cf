@@ -2,8 +2,8 @@
 import { el, td, table, empty } from '../dom.js';
 import { api } from '../api.js';
 
-const STAGE = { discover: '找新網址', fetch: '抓取判定', finalize: '收尾日報' };
-const KEYS = { listed: '清單', fresh: '新網址', items: '處理', stored: '寫入', kept: '收錄', miss: '不存在', errors: '錯誤', requests: '請求', bytes: '下載量', browserSeconds: '瀏覽器秒數', autoJournalist: '自動歸記者', pruned: '清除', line: 'LINE' };
+const STAGE = { discover: '找新網址', fetch: '抓取判定', finalize: '收尾日報', reclassify: '全庫重判', backfill: '補摘要' };
+const KEYS = { listed: '清單', fresh: '新網址', items: '處理', stored: '寫入', kept: '收錄', miss: '不存在', errors: '錯誤', requests: '請求', bytes: '下載量', browserSeconds: '瀏覽器秒數', autoJournalist: '自動歸記者', pruned: '清除', line: 'LINE', total: '重判', changed: '判定改變', skipped: '略過', done: '完成', failed: '失敗' };
 
 const fmt = (stats) =>
   Object.entries(stats)
@@ -15,7 +15,10 @@ export default async function runs() {
   const rows = await api('/api/runs');
   const head = el('h2', {}, '執行紀錄（近 14 天）');
   if (!rows.length) return el('div', {}, head, empty('還沒有執行紀錄', '每日 09:00 自動掃描後會出現在這裡。'));
-  const names = { storm: '風傳媒', bt: '今周刊', bw: '商業周刊', cw: '天下雜誌', wealth: '財訊', '*': '全部' };
+  const names = { storm: '風傳媒', bt: '今周刊', bw: '商業周刊', cw: '天下雜誌', wealth: '財訊', '*': '全部', 'radar:ai': '產業雷達 AI 摘要' };
+  // 產業雷達的來源以「radar:來源代號」記錄，換成來源名稱
+  const meta = rows.some((r) => String(r.source).startsWith('radar:')) ? await api('/api/radar/meta').catch(() => null) : null;
+  for (const s of meta?.sources || []) names[`radar:${s.id}`] = `產業雷達・${s.name}`;
   return el(
     'div',
     {},
