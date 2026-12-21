@@ -237,11 +237,40 @@ async function initUser() {
   try {
     const r = await api('/api/me');
     Object.assign(me, r);
-    $('#user').replaceChildren(me.name || me.user, r.role && ROLE_LABEL[r.role] ? `（${ROLE_LABEL[r.role]}）` : '', '　', el('a', { href: '/cdn-cgi/access/logout' }, '登出'));
+    userMenu(me.name || '', me.user || '', r.role && ROLE_LABEL[r.role] ? ROLE_LABEL[r.role] : '');
   } catch (e) {
     console.warn('取不到登入者資訊', e);
     $('#user').textContent = '登入資訊未取得';
   }
+}
+
+// 帳號：頂欄只放精簡按鈕（名稱或 email @ 前段＋角色），點開才看完整 email、角色與登出，不再被截斷
+function userMenu(name, email, role) {
+  const short = name || email.split('@')[0] || '帳號';
+  const btn = el('button', { type: 'button', class: 'user-btn', 'aria-haspopup': 'dialog', 'aria-expanded': 'false', 'aria-label': `帳號：${name || email}${role ? `，${role}` : ''}` }, icon('user'), el('span', { class: 'user-name' }, short), role ? el('span', { class: 'user-role' }, role) : null);
+  const pop = el(
+    'div',
+    { class: 'user-pop', role: 'dialog', 'aria-label': '帳號', hidden: true },
+    name ? el('p', { class: 'user-pop-name' }, name) : null,
+    el('p', { class: 'user-pop-email' }, email),
+    role ? el('p', { class: 'label' }, `角色：${role}`) : null,
+    el('a', { class: 'btn', href: '/cdn-cgi/access/logout' }, '登出')
+  );
+  const host = $('#user');
+  const close = (focus) => {
+    if (pop.hidden) return;
+    pop.hidden = true;
+    btn.setAttribute('aria-expanded', 'false');
+    if (focus) btn.focus();
+  };
+  btn.addEventListener('click', () => {
+    pop.hidden = !pop.hidden;
+    btn.setAttribute('aria-expanded', String(!pop.hidden));
+    if (!pop.hidden) pop.querySelector('a').focus();
+  });
+  document.addEventListener('pointerdown', (e) => !host.contains(e.target) && close());
+  document.addEventListener('keydown', (e) => e.key === 'Escape' && close(true));
+  host.replaceChildren(btn, pop);
 }
 
 // 頂欄時間：台北時間的日期與時分秒，每秒更新（對齊整秒，避免跳秒）

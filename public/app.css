@@ -101,8 +101,27 @@ svg.i { width: 16px; height: 16px; flex: none; }
 .period-pop .inline-msg:empty { display: none; }
 .period-pop .inline-msg { margin: var(--sp-2) 0 0; }
 .period-note { margin: var(--sp-3) 0 0; }
-.user { font-size: var(--text-label); color: var(--c-line-strong); max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.user a { color: var(--c-line); }
+/* 帳號：精簡按鈕＋點開的面板 */
+.user { position: relative; font-size: var(--text-label); color: var(--c-line-strong); white-space: nowrap; }
+.user-btn {
+  all: unset; cursor: pointer; display: inline-flex; align-items: center; gap: var(--sp-1);
+  height: 32px; padding: 0 var(--sp-2); border: 1px solid transparent; border-radius: var(--r-2); color: var(--c-line);
+}
+.user-btn:hover, .user-btn[aria-expanded="true"] { border-color: var(--c-text); color: var(--c-on-ink); }
+.user-btn:focus-visible { box-shadow: var(--focus); }
+.user-name { max-width: 10em; overflow: hidden; text-overflow: ellipsis; }
+.user-role { padding: 0 var(--sp-1); border-radius: var(--r-1); background: var(--c-text); color: var(--c-on-ink); line-height: 20px; }
+.user-pop {
+  position: absolute; right: 0; top: calc(100% + var(--sp-2)); z-index: 30; min-width: 240px; max-width: 320px;
+  padding: var(--sp-4); background: var(--c-surface); color: var(--c-text); white-space: normal;
+  border: 1px solid var(--c-line); border-top: 2px solid var(--c-ink); border-radius: var(--r-2);
+  box-shadow: 0 8px 24px rgb(21 23 21 / .18);
+}
+.user-pop[hidden] { display: none; }
+.user-pop p { margin: 0 0 var(--sp-2); overflow-wrap: anywhere; }
+.user-pop-name { font-weight: 700; color: var(--c-ink); font-size: var(--text-body); }
+.user-pop-email { color: var(--c-ink); font-size: var(--text-body); }
+.user-pop .btn { margin-top: var(--sp-2); justify-content: center; width: 100%; }
 .icon-btn.menu-btn { display: none; }
 
 /* 主內容 */
@@ -211,11 +230,17 @@ a.btn { text-decoration: none; }
   .nav { margin-left: 0; gap: 0; }
   .nav button { padding: var(--sp-2) var(--sp-1); }
   .scale button { width: 28px; }
-  .user { display: none; }
+  /* 平板以下帳號只留圖示，名稱與角色在面板裡 */
+  .user-name, .user-role { display: none; }
   .topbar:not(.compact) .brand { font-size: var(--text-lead); }
   .topbar:not(.compact) .brand .logo { width: 30px; height: 30px; }
   .period-label { max-width: 8em; }
   .todo li { grid-template-columns: 96px 1fr auto; }
+}
+
+/* 窄平板：期間按鈕只留圖示（完整期間在按鈕的讀屏標籤與面板裡），帳號圖示才放得下 */
+@media (min-width: 768px) and (max-width: 899px) {
+  .period-label { display: none; }
 }
 
 /* 平板大字級：導覽八項放不下，品牌只留 LOGO，名稱改為讀屏可讀 */
@@ -234,6 +259,7 @@ a.btn { text-decoration: none; }
   .table td.blank { display: none; }
   .nav { display: none; position: absolute; left: 0; right: 0; top: var(--topbar-h); flex-direction: column; background: var(--c-ink); margin: 0; padding: var(--sp-2) 0; border-top: 1px solid var(--c-text); }
   .nav.open { display: flex; }
+  .user-pop { position: fixed; left: auto; right: var(--sp-3); top: calc(var(--topbar-h) + var(--sp-2)); }
   .period-pop { position: fixed; left: var(--sp-3); right: var(--sp-3); top: calc(var(--topbar-h) + var(--sp-2)); width: auto; }
   .period-chip { min-height: 44px; line-height: 44px; }
   .nav button { padding: var(--sp-3) var(--sp-4); border-bottom: 0; border-left: 3px solid transparent; }
