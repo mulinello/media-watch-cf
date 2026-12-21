@@ -8,6 +8,7 @@
 // - 每一步開始時記 inflight，結束才清掉；下一步或每日檢查發現 inflight 沒清，代表上一步被平台中斷
 //   （CPU、請求數或時間上限），記進 interrupts 當作是否升級 Workers Paid 的證據。
 // 回補的文章 first_seen 記成文章日期，不會被當成「今日新發現」推進日報。
+import SETTINGS from '../config/settings.json' with { type: 'json' };
 import { makeRuntime, build, save, today } from './pipeline.js';
 import { SOURCES } from './sources/index.js';
 import { browserAvailable } from './net/browser.js';
@@ -95,8 +96,29 @@ export async function backfillStatus(env) {
   return out;
 }
 
-/** 佇列：回補一步 */
-export async function handleBackfill(env, { source, token }) {
+/** D1 免費方案每日讀寫列數用完（UTC 午夜重置）時的錯誤 */
+export const isD1Quota = (e) => /exceeded D1's free tier daily row (write|read) limit/i.test(String(e?.message || e));
+
+/**
+ * 佇列：回補一步。D1 每日額度用完時寫不進任何東西：不重試、不推進，
+ * 只把同一則訊息（同一 token）延後到 UTC 午夜重置後的回補時段再送；游標與起點都留在原處。
+ */
+export async function handleBackfill(env, msg) {
+  try {
+    await step(env, msg);
+  } catch (e) {
+    if (!isD1Quota(e)) throw e;
+    const now = Date.now();
+    const reset = (Math.floor(now / DAY) + 1) * DAY;
+    const hours = SETTINGS.backfill?.hours || [];
+    const wait = (reset - now) / 1000 + secondsToWindow(reset, hours) + Math.floor(Math.random() * 600);
+    console.warn(`回補 ${msg.source}：D1 每日額度用完，${Math.round(wait / 60)} 分鐘後再試`);
+    // Queues 延遲上限 12 小時；提早醒來時不在時段內會再排一次（排程要寫 D1，額度仍滿就再走這裡）
+    await env.QUEUE.send({ ...msg, quotaWaits: (msg.quotaWaits || 0) + 1 }, { delaySeconds: Math.min(43200, Math.max(60, Math.round(wait))) });
+  }
+}
+
+async function step(env, { source, token, quotaWaits = 0 }) {
   const rt = await makeRuntime(env, source);
   const bf = rt.settings.backfill;
   const cfg = bf?.sources?.[source];
@@ -117,8 +139,13 @@ export async function handleBackfill(env, { source, token }) {
     Object.assign(st, { status: 'paused', pausedUntil: now + (w - 60) * 1000, note: '今天這家已被擋，明天同一時段再試' });
     return schedule(env, rt.db, source, st, w);
   }
-  if (st.counts?.day !== day) st.counts = { day, n: 0 };
-  if (st.counts.n >= cfg.perDay) return schedule(env, rt.db, source, st, nextDayWindow(now, bf.hours));
+  if (quotaWaits) st.quotaStops = cap([...(st.quotaStops || []), { at: new Date(now).toISOString(), waits: quotaWaits }]);
+  if (st.counts?.day !== day) st.counts = { day, n: 0, writes: 0 };
+  // 每日上限：篇數與 D1 寫入列數（估算）。寫入額度要留給每日掃描、重判與部署
+  if (st.counts.n >= cfg.perDay || (st.counts.writes || 0) >= (cfg.writeBudget || 4000)) {
+    st.note = st.counts.n >= cfg.perDay ? '今日篇數已達上限' : '今日寫入額度（回補自訂上限）已用完';
+    return schedule(env, rt.db, source, st, nextDayWindow(now, bf.hours));
+  }
 
   // 這一步要讀的編號
   const n = Math.min(cfg.perStep, cfg.perDay - st.counts.n);
@@ -212,6 +239,10 @@ export async function handleBackfill(env, { source, token }) {
   st.totals.requests += rt.stats.requests || 0;
   st.totals.browserSeconds += rt.stats.browserSeconds || 0;
   st.counts.n += advanced;
+  // 寫入列數估算：狀態 2 列＋執行紀錄 2 列（含索引）＋每篇收錄約 20 列（文章、索引、帳本、全文索引）＋待補清單
+  const writes = 4 + rows.length * 20 + (rt.stats.probeWrites || 0);
+  st.counts.writes = (st.counts.writes || 0) + writes;
+  st.totals.writes = (st.totals.writes || 0) + writes;
   st.walked = (st.walked || 0) + advanced;
   if (source === 'bt') {
     st.next.seq += advanced;

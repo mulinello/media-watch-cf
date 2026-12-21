@@ -3,25 +3,44 @@
 // 依 settings.probe.retryDays 回頭重探；抓取失敗（逾時、被擋、額度用完）不算落空，隔天照排。
 import { retryAt, gapIds, DAY } from './core/probes.js';
 
+import SETTINGS from '../config/settings.json' with { type: 'json' };
+
+const BW_CH = SETTINGS.sources.bw.indepChannels;
 export const PROBE = {
-  bw: { cursor: 'cursor:bw-indep', like: (pid) => `%/indep/${pid}`, pidOf: (u) => Number(u.match(/\/indep\/(\d+)/)?.[1] || 0) },
-  cw: { cursor: 'cursor:cw', like: (pid) => `%/article/${pid}`, pidOf: (u) => Number(u.match(/\/article\/(\d+)/)?.[1] || 0) },
-  bt: { like: (pid) => `%/post/${pid}%`, pidOf: (u) => Number(u.match(/\/post\/(\d{12})/)?.[1] || 0) },
+  // ids：這個編號可能的文章主鍵（用主鍵查，不用 LIKE 掃整張表，省 D1 每日讀取列數）
+  bw: { cursor: 'cursor:bw-indep', ids: (pid) => BW_CH.map((ch) => `www.businessweekly.com.tw/${ch}/indep/${pid}`), pidOf: (u) => Number(u.match(/\/indep\/(\d+)/)?.[1] || 0) },
+  cw: { cursor: 'cursor:cw', ids: (pid) => [`www.cw.com.tw/article/${pid}`], pidOf: (u) => Number(u.match(/\/article\/(\d+)/)?.[1] || 0) },
+  // 今周刊網址含分類代碼，主鍵猜不到：改用日期範圍（走 kept, date 索引）找當天已收錄的編號
+  bt: { pidOf: (u) => Number(u.match(/\/post\/(\d{12})/)?.[1] || 0) },
 };
 
 const iso = (ms) => new Date(ms).toISOString();
 const inList = (n) => Array(n).fill('?').join(',');
 
-/** 已收錄的編號（同一編號可能以不同頻道網址收錄，所以比對網址結尾） */
+/** 已收錄的編號（商周同一編號可能以不同頻道收錄，逐一用主鍵比對） */
 export async function existingPids(d1, source, pids) {
   const p = PROBE[source];
   const out = new Set();
-  for (let i = 0; i < pids.length; i += 40) {
-    const part = pids.slice(i, i + 40);
+  if (!pids.length) return out;
+  if (source === 'bt') {
+    // 編號前 8 碼是日期；前後各多查一天，涵蓋 UTC 與台北日期的差
+    const days = [...new Set(pids.map((x) => String(x).slice(0, 8)))].sort();
+    const d = (s, k) => new Date(Date.parse(`${s.slice(0, 4)}-${s.slice(4, 6)}-${s.slice(6, 8)}T00:00:00Z`) + k * 86400e3).toISOString().slice(0, 10);
     const { results } = await d1
-      .prepare(`SELECT url FROM articles WHERE source = ? AND (${part.map(() => 'url LIKE ?').join(' OR ')})`)
-      .bind(source, ...part.map(p.like))
+      .prepare("SELECT url FROM articles WHERE kept IN (0, 1) AND date >= ? AND date < ? AND source = 'bt'")
+      .bind(d(days[0], -1), d(days.at(-1), 2))
       .all();
+    const want = new Set(pids);
+    for (const r of results) {
+      const pid = p.pidOf(r.url);
+      if (want.has(pid)) out.add(pid);
+    }
+    return out;
+  }
+  const ids = pids.flatMap((pid) => p.ids(pid));
+  for (let i = 0; i < ids.length; i += 90) {
+    const part = ids.slice(i, i + 90);
+    const { results } = await d1.prepare(`SELECT url FROM articles WHERE id IN (${inList(part.length)})`).bind(...part).all();
     for (const r of results) {
       const pid = p.pidOf(r.url);
       if (pid) out.add(pid);
@@ -92,7 +111,6 @@ export async function recordProbes(rt, source, outcomes) {
   const cursor = Math.max(before, maxFound);
   const stmts = [];
   if (maxFound > before) {
-    await rt.db.setState(p.cursor, { id: maxFound });
     for (const pid of gapIds(before, maxFound, known, cfg.gapMax || 400)) {
       stmts.push(d1.prepare("INSERT OR IGNORE INTO probes (source, pid, status, first_seen, next_at, last_at) VALUES (?, ?, 'pending', ?, ?, ?)").bind(source, pid, iso(now), iso(now), iso(now)));
     }
@@ -129,7 +147,10 @@ export async function recordProbes(rt, source, outcomes) {
     rt.stats.retryQueued = misses.length - gone;
     if (gone) rt.stats.probeGone = gone;
   }
+  // 先寫待補與結果，最後才推游標：中途寫入失敗（例如 D1 每日寫入額度用完）時游標不會先前進、跳過的編號不會遺失
   for (let i = 0; i < stmts.length; i += 90) await d1.batch(stmts.slice(i, i + 90));
+  if (maxFound > before) await rt.db.setState(p.cursor, { id: maxFound });
+  rt.stats.probeWrites = (rt.stats.probeWrites || 0) + stmts.length + (maxFound > before ? 1 : 0);
 }
 
 /** 待補清單概況與「一直抓不到」的編號（管理員查看，人工核對用） */

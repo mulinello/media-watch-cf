@@ -136,7 +136,7 @@ test('到期重探：已收錄的直接標找到不發請求；其餘借出到�
 test('已收錄比對：同一編號不同頻道網址也算', async () => {
   const d1 = new FakeD1();
   const db = new DB(d1);
-  await db.upsertMany([{ id: 'x1', source: 'bw', url: 'https://www.businessweekly.com.tw/management/indep/1008307', verdict: 'sponsored', kept: true }]);
+  await db.upsertMany([{ id: 'www.businessweekly.com.tw/management/indep/1008307', source: 'bw', url: 'https://www.businessweekly.com.tw/management/indep/1008307', verdict: 'sponsored', kept: true }]);
   assert.deepEqual([...(await existingPids(d1, 'bw', [1008307, 1008308]))], [1008307]);
 });
 
@@ -349,4 +349,53 @@ test('migration 0010：把被遠編號推走的商周游標拉回主系列', asy
   await db.setState('cursor:bw-indep', { id: 1008400 });
   d1.db.exec(readFileSync(new URL('../migrations/0010_bw_cursor_fix.sql', import.meta.url), 'utf8'));
   assert.equal((await db.getState('cursor:bw-indep')).id, 1008400, '正常值不動');
+});
+
+test('今周已收錄比對走日期範圍：同一天已收錄的編號會被找到', async () => {
+  const d1 = new FakeD1();
+  const db = new DB(d1);
+  await db.upsertMany([{ id: 'bt1', source: 'bt', url: 'https://www.businesstoday.com.tw/article/category/183015/post/202612160001/', date: '2026-12-16T10:00:00+08:00', verdict: 'editorial', kept: false }]);
+  assert.deepEqual([...(await existingPids(d1, 'bt', [202612160001, 202612160002]))], [202612160001]);
+});
+
+test('D1 每日額度用完：回補不推進、不重試，同一則訊息延到 UTC 午夜後的時段再送', async () => {
+  const d1 = new FakeD1();
+  const db = new DB(d1);
+  await db.setState('settings', { backfill: { ...testBackfill } });
+  const { env, sent } = mkEnv(d1);
+  await controlBackfill(env, 'start', ['cw']);
+  const before = await db.getState('backfill:cw');
+  const msg = sent.at(-1).body;
+  const realPrepare = d1.prepare.bind(d1);
+  d1.prepare = () => {
+    throw new Error("D1_ERROR: Your account has exceeded D1's free tier daily row read limit. Upgrade or wait until tomorrow.");
+  };
+  await handleBackfill(env, msg);
+  d1.prepare = realPrepare;
+  const again = sent.at(-1);
+  assert.equal(again.body.token, msg.token, '同一 token，不會變成第二條鏈');
+  assert.equal(again.body.quotaWaits, 1);
+  assert.ok(again.o.delaySeconds >= 60 && again.o.delaySeconds <= 43200);
+  assert.deepEqual((await db.getState('backfill:cw')).next, before.next, '起點不動');
+  await assert.rejects(() => handleBackfill({ ...env, DB: { prepare: () => ({ bind: () => ({ first: async () => { throw new Error('其他錯誤'); } }) }) } }, msg), /其他錯誤/, '其他錯誤照常交給佇列重試');
+});
+
+test('回補每日寫入上限：估算超過就排到明天，不再讀', async () => {
+  const d1 = new FakeD1();
+  const db = new DB(d1);
+  await db.setState('settings', { minIntervalMs: 0, backfill: { ...testBackfill, sources: { bw: { perStep: 2, perDay: 100, writeBudget: 10 } } } });
+  await db.setState('cursor:bw-indep', { id: 1008310 });
+  const { env } = mkEnv(d1);
+  await controlBackfill(env, 'start', ['bw']);
+  const st = await db.getState('backfill:bw');
+  const day = new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 10);
+  await db.setState('backfill:bw', { ...st, counts: { day, n: 0, writes: 10 } });
+  const f = stubFetch({});
+  try {
+    await handleBackfill(env, { source: 'bw', token: st.token });
+    assert.equal(f.hits.length, 0);
+    assert.match((await db.getState('backfill:bw')).note, /寫入/);
+  } finally {
+    f.restore();
+  }
 });
