@@ -54,7 +54,9 @@ export function advertisersOf(row, ctx, idx = clientIndex(ctx.clients)) {
   // 高層專訪只有標題帶專訪線索詞（專訪、談、揭密…）才進帳本；
   // 人工更正為高層專訪（row.manual）時相信人工判斷。
   // 「職稱＋客戶名」那條規則會把「黃仁勳不該當輝達執行長」這類新聞也標成高層專訪，不能當成企業出錢的證據
-  if (row.verdict === 'exec' && !row.manual && !(ctx.signals?.execCues || []).some((t) => termIn(row.title || '', t))) return [];
+  // 2026-12-21 起依「明確才算」：規則判出的高層專訪多為記者寫的新聞（例：記者採訪技術長談合作），一律不進帳本，
+  // 只有人工更正為高層專訪的才算企業出錢
+  if (row.verdict === 'exec' && !row.manual) return [];
   const out = new Map();
   // 名單外企業沒有登記產業，用標題摘要比對到的產業主題代替
   const topic = (row.industries || [])[0] || null;

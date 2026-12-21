@@ -77,7 +77,8 @@ test('「職稱＋客戶名」判成的高層專訪不進帳本，有專訪線�
   assert.equal(news.verdict, 'exec', '判定規則照說明文件不變');
   assert.deepEqual(advertisersOf({ ...news, title: '黃仁勳因婚外情赴美眾院閉門聽證！共和黨議員直言他不該當輝達執行長' }, ctx), []);
   const iv = { verdict: 'exec', clients: ['台達電'], title: '專訪台達電董事長：AI 電源的下一步' };
-  assert.deepEqual(advertisersOf(iv, ctx).map((a) => a.advertiser), ['台達電']);
+  assert.deepEqual(advertisersOf(iv, ctx), [], '規則判的高層專訪一律不進帳本');
+  assert.deepEqual(advertisersOf({ ...iv, manual: true }, ctx).map((a) => a.advertiser), ['台達電'], '人工更正的才算');
 });
 
 test('廣編標題「X攜手」時 X 是廣告主，標題借用的話題企業不算', () => {
