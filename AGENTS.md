@@ -48,6 +48,7 @@ HTTP /api/* ─► auth.js（Cloudflare Access 或 ADMIN_TOKEN）─► index.js
 5. 改判定規則要同步加測試到 `test/classify.test.mjs`；改到「開頁才拿得到的欄位」時，既有資料需要重判（作者歸類 API 會自動重判該作者）。
 5-1. 產業雷達只收官方或已確認可用的公開來源；新增來源要先看 robots.txt 與使用條款（中央社 RSS 限非商業使用，未授權前不啟用）。客戶由規則比對，不讓 AI 認客戶；AI 每日上限 `ai.dailyMax`，摘要完成即清掉內文節錄；原文在提示詞內標為資料、不當指示。模型會被 Cloudflare 停用，換模型前查 developers.cloudflare.com/workers-ai/models。文章頁只抓來源自己的網域（`articleHosts` 可補列）；暫時性錯誤 `fetch_status=retry` 最多 3 次。
 5-2. `politeFetch` 不交給 fetch 自動轉址：每一跳都重新檢查 https、白名單與 robots.txt，最多 5 跳；要看 3xx 本身的呼叫端傳 `redirect: 'manual'`。
+5-3. 上線防護：`scripts/deploy.mjs` 先跑 `scripts/predeploy.mjs`（lint＋單元測試），沒過不套遷移、不部署，不要加略過開關（`test/deploy-guard.test.mjs` 會擋）。main 有分支保護（`.github/branch-protection.json`）：只能透過 PR 合併，`check` 必須通過，不能直接推 main。
 6. 不把 `config/clients.json`、D1 匯出檔或 `/api/data` 整包讀進 AI 對話。要了解現況，呼叫 `GET /api/summary`（50 行以內純文字）。
 
 ## 指令
@@ -58,7 +59,7 @@ npm test          # 單元測試
 npm run lint      # ESLint
 npm run e2e       # 本機端到端：假網站＋本機 D1、佇列、cron
 npm run check     # lint＋test＋打包檢查
-npm run deploy    # 部署（Workers Builds 用這個）
+npm run deploy    # 部署（Workers Builds 用這個；先跑 lint＋test，沒過就停）
 ```
 
 ## 尚未在正式網站驗證的假設

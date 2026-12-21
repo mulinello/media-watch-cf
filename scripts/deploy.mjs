@@ -1,5 +1,6 @@
-// 冪等部署：確保 D1 與佇列存在 → 把 D1 id 填進暫存設定 → 部署 → 套用資料庫遷移。
+// 冪等部署：lint 與單元測試 → 確保 D1 與佇列存在 → 把 D1 id 填進暫存設定 → 套用資料庫遷移 → 部署。
 // Cloudflare Workers Builds 的部署指令設為 `npm run deploy`；本機也可用（需先 wrangler login）。
+// 檢查沒過就停止（scripts/predeploy.mjs）：不動資料庫、不部署，正式站維持原版本。
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 
@@ -32,6 +33,13 @@ const vars = parseJsonc(fs.readFileSync('wrangler.jsonc', 'utf8')).vars || {};
 const bad = ['DEV', 'DEV_ROLE', 'DEV_AUTH_EMAIL', 'DEV_FETCH_ORIGIN'].filter((k) => k in vars);
 if (bad.length) {
   console.error(`wrangler.jsonc 的 vars 不可含 ${bad.join('、')}，停止部署`);
+  process.exit(1);
+}
+
+// 上線防護：lint 與單元測試必須通過，失敗時在動到 D1 之前就停下
+try {
+  execFileSync(process.execPath, ['scripts/predeploy.mjs'], { stdio: 'inherit' });
+} catch {
   process.exit(1);
 }
 
