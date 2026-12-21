@@ -29,10 +29,16 @@ test('今周整傳署名標「XX 提供」或提供者欄未讀，判疑似不�
   assert.equal(C({ title: '【廣編企劃】中信金控永續布局', author: '今周刊整合傳播企劃製作', sponsor: '中信金控' }).verdict, 'sponsored');
   // 別家媒體不受影響
   assert.equal(C({ source: 'cw', title: '綠色金融新局', author: '今周刊整合傳播企劃製作' }).verdict, 'sponsored');
+  // 內文裡的整傳署名本身不算另有廣編字樣
+  assert.equal(C({ title: '中信金控永續布局', author: '整合傳播企劃製作', sponsor: '中信金控', bodyMarks: ['整合傳播企劃製作'] }).verdict, 'suspect');
+  assert.equal(C({ title: '中信金控永續布局', author: '整合傳播企劃製作', sponsor: '中信金控', bodyMarks: ['整合傳播企劃製作', '本文為廣編'] }).verdict, 'sponsored');
 });
 
 test('作者掛品牌名', () => {
-  for (const a of ['富邦產險', '玉山銀行', '臺灣企銀', 'Powered by 野村投信', 'Powered by 安聯投信', '廣編企劃']) assert.equal(C({ title: '普通標題', author: a }).verdict, 'sponsored', a);
+  for (const a of ['Powered by 野村投信', 'Powered by 安聯投信', '廣編企劃']) assert.equal(C({ title: '普通標題', author: a }).verdict, 'sponsored', a);
+  // 只靠機構名作者、沒有官方標示的列疑似
+  for (const a of ['富邦產險', '玉山銀行', '臺灣企銀', '電通行銷傳播集團']) assert.equal(C({ source: 'cw', title: '普通標題', author: a }).verdict, 'suspect', a);
+  assert.equal(C({ source: 'cw', title: '普通標題', author: '玉山銀行', badge: '贊助' }).verdict, 'sponsored');
 });
 
 test('轉載來源不算廣編，鉅亨網、民視已補進排除清單', () => {
@@ -136,4 +142,12 @@ test('2026-12-21 復核：品牌專輯歷年存檔（無日期、baseline 前看
   assert.equal(isZoneArchive({ ...it, firstSeen: '2026-12-21T01:02:03Z' }, '2026-12-14'), false, '之後新出現的活動照算');
   assert.equal(isZoneArchive({ ...it, date: '2026-12-01', firstSeen: '2026-12-13' }, '2026-12-14'), false, '有日期的照日期算');
   assert.equal(isZoneArchive({ ...it, firstSeen: '2026-12-13' }, null), false);
+});
+
+test('短詞子字串不算廣編：校名「工商服務」、一般句子「共同製作」；商周CEO學院是自家單位', () => {
+  assert.notEqual(C({ source: 'storm', title: '寒冬送暖', author: '', bodyMarks: ['工商服務'], authorProvided: false }).verdict, 'sponsored');
+  assert.notEqual(C({ source: 'storm', title: '中山工商服務隊到偏鄉', author: '', authorProvided: false }).verdict, 'sponsored');
+  assert.notEqual(C({ source: 'storm', title: '年節布置', summary: '與長輩共同製作節慶擺飾', author: '', authorProvided: false }).verdict, 'sponsored');
+  assert.equal(C({ source: 'storm', title: '【工商服務】新品上市', author: '', authorProvided: false }).verdict, 'sponsored');
+  assert.equal(C({ source: 'bw', title: '領導力課程', author: '商周CEO學院' }).verdict, 'editorial');
 });
