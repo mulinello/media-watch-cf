@@ -250,4 +250,10 @@ initSwipe();
 measureTopbar();
 window.addEventListener('resize', measureTopbar);
 window.addEventListener('hashchange', render);
+// 左上角 LOGO 回到今日；已在今日時重新整理並捲回頂端
+$('.brand-home').addEventListener('click', (e) => {
+  e.preventDefault();
+  go('today');
+  window.scrollTo({ top: 0 });
+});
 initUser().finally(render);

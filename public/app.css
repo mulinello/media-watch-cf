@@ -25,6 +25,9 @@ svg.i { width: 16px; height: 16px; flex: none; }
 }
 .brand { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--text-lead); font-weight: 700; letter-spacing: .02em; white-space: nowrap; }
 .brand .logo { width: 28px; height: 28px; flex: none; }
+.brand-home, .brand-home:hover, .brand-home:visited { color: inherit; }
+.brand-home { display: flex; align-items: center; gap: inherit; color: inherit; text-decoration: none; border-radius: var(--r-2); }
+.brand-home:focus-visible { outline: none; box-shadow: var(--focus); }
 .logo-ring { fill: none; stroke: var(--c-line-strong); stroke-width: 1.6; }
 .logo-sweep { fill: var(--c-bright); fill-opacity: .35; }
 .logo-beam { stroke: var(--c-bright); stroke-width: 2; stroke-linecap: round; }
