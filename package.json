@@ -1,6 +1,6 @@
 {
   "name": "media-watch-cf",
-  "version": "2.2.0",
+  "version": "2.3.0",
   "private": true,
   "type": "module",
   "description": "競媒廣編雷達：Cloudflare Workers 免費方案版",
