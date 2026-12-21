@@ -155,6 +155,7 @@ export async function handleBackfill(env, { source, token }) {
             stop = { status: r.status, url: r.item.url };
             break;
           }
+          if (r.error) break; // 單頁逾時：停在這裡，下一步從這頁接續
           results.set(r.item.pid, r.art ? { art: r.art, url: r.item.url } : { miss: true });
         }
       }

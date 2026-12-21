@@ -262,7 +262,8 @@ async function fetchAllChunk(env, rt, src, { source, day, items, attempt }) {
       await rt.db.setState(`blocked:${source}:${day}`, { at: Date.now(), status: r.status });
       break;
     }
-    if (r.item?.pid) outcomes.push({ pid: r.item.pid, found: Boolean(r.art) });
+    // 單頁出錯（逾時等）不算落空，隔天照排
+    if (r.item?.pid && !r.error) outcomes.push({ pid: r.item.pid, found: Boolean(r.art) });
     if (!r.art) {
       rt.stats.miss = (rt.stats.miss || 0) + 1;
       continue;
