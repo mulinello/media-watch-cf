@@ -12,9 +12,11 @@ import { validateClients, clean, cleanDay, cleanUrl, cleanText, cleanEmail, oneO
 import { csvCell } from './core/csv.js';
 import { parseQuery, parseFilters, MAX_PAGE } from './core/search.js';
 import { splitAdvertisers, VERDICT_LABEL } from './core/overrides.js';
-import { reclassifyIds } from './pipeline.js';
+import { reclassifyIds, DLQ, recordDeadLetters } from './pipeline.js';
 import { radarApi } from './radar/api.js';
 import { startRadar, handleRadar } from './radar/pipeline.js';
+import { controlBackfill, backfillStatus, handleBackfill, BACKFILL_SOURCES } from './backfill.js';
+import { probeSummary } from './probes.js';
 
 const SEC = {
   'x-content-type-options': 'nosniff',
@@ -426,7 +428,7 @@ async function api(req, env, url, a) {
   const team = await teamApi(req, env, url, a, db);
   if (team) return team;
   // 以下為改版前的端點；會改到全隊資料的操作要編輯或管理者權限
-  const ADMIN_ONLY = ['/api/clients', '/api/reclassify', '/api/scan', '/api/finalize'];
+  const ADMIN_ONLY = ['/api/clients', '/api/reclassify', '/api/scan', '/api/finalize', '/api/backfill'];
   if (m === 'POST' && ADMIN_ONLY.includes(p) && !can(a, 'admin')) return forbid('admin');
   if (m === 'POST' && p === '/api/author' && !can(a, 'sales')) return forbid('sales');
   if (p === '/api/export' && m === 'GET') await db.audit(a.user, 'export.saved', null, { format: url.searchParams.get('format') || 'text' });
@@ -531,6 +533,19 @@ async function api(req, env, url, a) {
     await db.setState('manual-scan', { at: Date.now() });
     await db.audit(a.user, 'scan', null, { only });
     return json({ ok: true, queued: await startScan(env, only?.length ? only : null) });
+  }
+  // 90 天回補與編號待補清單（管理員）：GET 看進度、被擋紀錄、一直抓不到的編號；POST {action: start|stop|resume, sources}
+  if (p === '/api/backfill' && m === 'GET') {
+    if (!can(a, 'admin')) return forbid('admin');
+    return json({ backfill: await backfillStatus(env), probes: await probeSummary(env.DB) });
+  }
+  if (p === '/api/backfill' && m === 'POST') {
+    const b = await readJson(req);
+    const action = oneOf(b.action, ['start', 'stop', 'resume'], null);
+    if (!action) return json({ error: '需要 action（start／stop／resume）' }, 400);
+    const sources = Array.isArray(b.sources) ? b.sources.filter((s) => BACKFILL_SOURCES.includes(s)) : BACKFILL_SOURCES;
+    await db.audit(a.user, 'backfill', null, { action, sources, force: b.force === true });
+    return json({ ok: true, status: await controlBackfill(env, action, sources, { force: b.force === true }) });
   }
   if (p === '/api/finalize' && m === 'POST') {
     await readJson(req);
@@ -707,15 +722,26 @@ export default {
     // 00:30 UTC（台北 08:30）產業雷達
     if (event.cron === env.CRON_FINALIZE) ctx.waitUntil(finalize(env));
     else if (event.cron === env.CRON_RADAR) ctx.waitUntil(startRadar(env));
-    else ctx.waitUntil(startScan(env));
+    else {
+      ctx.waitUntil(startScan(env));
+      // 回補：第一次自動開始；鏈斷了接上、暫停到期續跑（實際讀取只在 backfill.hours 時段）
+      ctx.waitUntil(controlBackfill(env, 'ensure'));
+    }
   },
 
   async queue(batch, env) {
+    // 重試後仍失敗的訊息：寫進執行紀錄與健康警示，不重跑
+    if (batch.queue === DLQ) {
+      await recordDeadLetters(env, batch.messages);
+      for (const msg of batch.messages) msg.ack();
+      return;
+    }
     for (const msg of batch.messages) {
       try {
         if (msg.body.type === 'discover') await handleDiscover(env, msg.body);
         else if (msg.body.type === 'fetch') await handleFetch(env, msg.body);
         else if (msg.body.type === 'reclassify') await handleReclassify(env, msg.body);
+        else if (msg.body.type === 'backfill') await handleBackfill(env, msg.body);
         else if (msg.body.type?.startsWith('radar-')) await handleRadar(env, msg.body);
         msg.ack();
       } catch (e) {

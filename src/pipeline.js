@@ -6,6 +6,7 @@ import { SOURCES } from './sources/index.js';
 import { classify, shouldKeep, gate, inWindow, idOf, isZoneArchive } from './core/classify.js';
 import { advertisersOf, clientIndex } from './core/advertisers.js';
 import { applyOverride, overrideAdvertisers } from './core/overrides.js';
+import { recordProbes } from './probes.js';
 
 export const today = () => new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 10); // 台北日期
 
@@ -90,7 +91,7 @@ export async function handleDiscover(env, { source, day }) {
   return rt.stats;
 }
 
-export async function handleFetch(env, { source, day, items, attempt = 0 }) {
+export async function handleFetch(env, { source, day, items, attempt = 0, pageRetry = 0 }) {
   const rt = await makeRuntime(env, source);
   if (await rt.db.getState(`blocked:${source}:${day}`)) {
     await rt.db.logRun(day, source, 'fetch', { skipped: items.length, reason: 'blocked-today' }, []);
@@ -98,9 +99,10 @@ export async function handleFetch(env, { source, day, items, attempt = 0 }) {
   }
   rt.ctx = await rt.db.loadContext();
   const src = SOURCES[source];
-  if (src.fetchAll && src.useFetchAll?.(rt)) return fetchAllChunk(env, rt, src, { source, day, items, attempt });
+  if (src.fetchAll && src.useFetchAll?.(rt)) return fetchAllChunk(env, rt, src, { source, day, items, attempt, pageRetry });
   const rows = [];
   const pendingBlocked = [];
+  const outcomes = []; // 編號探測的結果：找到或落空（例外、被擋不算，隔天再排）
   let blocked = false;
   for (const item of items) {
     if (blocked) {
@@ -125,6 +127,7 @@ export async function handleFetch(env, { source, day, items, attempt = 0 }) {
       rt.stats.robots = (rt.stats.robots || 0) + 1;
       continue;
     }
+    if (item.pid) outcomes.push({ pid: item.pid, found: Boolean(art) });
     if (!art) {
       rt.stats.miss = (rt.stats.miss || 0) + 1;
       continue;
@@ -143,6 +146,7 @@ export async function handleFetch(env, { source, day, items, attempt = 0 }) {
       }
     }
     for (const { item, art } of rescued) {
+      if (item?.pid) outcomes.push({ pid: item.pid, found: Boolean(art?.title) });
       const row = build(rt, item, art);
       if (row) rows.push(row);
     }
@@ -150,16 +154,19 @@ export async function handleFetch(env, { source, day, items, attempt = 0 }) {
     if (!rescued.length) await rt.db.setState(`blocked:${source}:${day}`, { at: Date.now() });
   }
   await save(rt, rows);
+  await recordProbes(rt, source, outcomes);
   Object.assign(rt.stats, { items: items.length, stored: rows.length, kept: rows.filter((r) => r.kept).length });
   await rt.db.logRun(day, source, 'fetch', rt.stats, rt.warnings);
 }
 
-function build(rt, item, art) {
+export function build(rt, item, art) {
   const merged = { ...item, ...Object.fromEntries(Object.entries(art).filter(([, v]) => v !== '' && v != null)) };
   merged.source = item.source;
   if (item.source === 'bw') merged.zone = false; // 商周 /indep/ 不一定是廣編，只信 gtm_isAD
   if (gate(merged)) return null;
-  if (!inWindow(merged.date, rt.settings.windowDays)) return null;
+  // 回補的文章放寬到回補天數（加 3 天緩衝），其餘照收錄期間
+  const days = item.backfill ? (rt.settings.backfill?.days || 90) + 3 : rt.settings.windowDays;
+  if (!inWindow(merged.date, days)) return null;
   return judge(rt, { ...merged, id: idOf(merged.url) });
 }
 
@@ -228,8 +235,12 @@ export async function startReclassify(env, reason) {
   return s;
 }
 
+const PAGE_RETRY_MAX = 1;
+
 // 整塊交給來源自己抓（例如一個 Browser Run 工作階段讀完整塊），省下每次開瀏覽器的額度
-async function fetchAllChunk(env, rt, src, { source, day, items, attempt }) {
+export async function fetchAllChunk(env, rt, src, { source, day, items, attempt, pageRetry = 0 }) {
+  // 重試產生的紀錄不算一個新批次（健康檢查比對批次數時排除）
+  if (attempt || pageRetry) rt.stats.retry = 1;
   let results = [];
   try {
     results = await src.fetchAll(rt, items);
@@ -238,7 +249,7 @@ async function fetchAllChunk(env, rt, src, { source, day, items, attempt }) {
       // 加上隨機秒數，避免多塊同時重試又撞在一起
       const delay = 30 * (attempt + 1) + Math.floor(Math.random() * 30);
       rt.warn(`Browser Run 開新瀏覽器太頻繁，${delay} 秒後重試這一塊`);
-      await env.QUEUE.send({ type: 'fetch', source, day, items, attempt: attempt + 1 }, { delaySeconds: delay });
+      await env.QUEUE.send({ type: 'fetch', source, day, items, attempt: attempt + 1, pageRetry }, { delaySeconds: delay });
     } else {
       rt.warn(e.quota ? 'Browser Run 今日額度已用完，明天再補' : `抓取失敗：${e.message}`);
       rt.stats.errors = (rt.stats.errors || 0) + 1;
@@ -248,12 +259,23 @@ async function fetchAllChunk(env, rt, src, { source, day, items, attempt }) {
     return;
   }
   const rows = [];
+  const failed = [];
+  let blocked = false;
+  const outcomes = [];
   for (const r of results) {
     if (r.blocked) {
       rt.warn(`被擋（${r.status}）：${r.item.url}，今天停止此來源`);
       await rt.db.setState(`blocked:${source}:${day}`, { at: Date.now(), status: r.status });
+      blocked = true;
       break;
     }
+    // 單頁逾時或出錯：不算落空（不記探測結果），同塊其他頁照常寫入，這幾頁另外重試
+    if (r.error) {
+      failed.push(r.item);
+      rt.warn(`${r.item.url}：${r.error}`);
+      continue;
+    }
+    if (r.item?.pid) outcomes.push({ pid: r.item.pid, found: Boolean(r.art) });
     if (!r.art) {
       rt.stats.miss = (rt.stats.miss || 0) + 1;
       continue;
@@ -262,6 +284,17 @@ async function fetchAllChunk(env, rt, src, { source, day, items, attempt }) {
     if (row) rows.push(row);
   }
   await save(rt, rows);
+  if (failed.length) {
+    // 失敗頁重排一次（另開一個瀏覽器，間隔照開窗限制錯開）；再失敗就留在執行紀錄，不反覆請求
+    if (!blocked && pageRetry < PAGE_RETRY_MAX) {
+      await env.QUEUE.send({ type: 'fetch', source, day, items: failed, attempt: 0, pageRetry: pageRetry + 1 }, { delaySeconds: 60 + Math.floor(Math.random() * 60) });
+      rt.stats.requeued = failed.length;
+    } else {
+      rt.stats.errors = (rt.stats.errors || 0) + failed.length;
+      rt.stats.failedUrls = failed.map((i) => i.url).slice(0, 15);
+    }
+  }
+  await recordProbes(rt, source, outcomes);
   Object.assign(rt.stats, { items: items.length, stored: rows.length, kept: rows.filter((r) => r.kept).length });
   await rt.db.logRun(day, source, 'fetch', rt.stats, rt.warnings);
 }
@@ -281,4 +314,41 @@ export async function handleReclassify(env, { after }) {
     await rt.db.setState('search:ready', { at: new Date().toISOString() });
     await rt.db.logRun(today(), '*', 'reclassify', { total: (st.done || 0) + rows.length, changed: (st.changed || 0) + changed, reason: st.reason }, []);
   }
+}
+
+// ---------- dead-letter queue：重試後仍失敗的佇列訊息 ----------
+// 常見原因是被平台以 CPU、外部請求數上限中斷（免費方案每次 10 ms CPU、50 個請求），或程式例外。
+// 只留底，不自動重跑：同一批網址不反覆請求。保留原訊息（最多 30 則）供日後人工重送。
+export const DLQ = 'media-watch-dlq';
+const TYPE_LABEL = { discover: '找新網址', fetch: '抓取判定', reclassify: '全庫重判', 'radar-discover': '產業雷達找新文章', 'radar-fetch': '產業雷達抓取', 'radar-ai': '產業雷達 AI 摘要' };
+
+/** 一則失敗訊息轉成執行紀錄的一列。純函式，方便測試 */
+export function deadLetterRun(body = {}, { attempts = 0, id = '' } = {}) {
+  const type = String(body.type || '未知');
+  const radar = type.startsWith('radar-');
+  const source = radar ? (body.sourceId ? `radar:${body.sourceId}` : 'radar:ai') : body.source || '*';
+  const items = Array.isArray(body.items) ? body.items : [];
+  const stats = { type, attempts, failed: items.length || 1 };
+  if (items.length) stats.failedUrls = items.map((i) => i?.url).filter(Boolean).slice(0, 15);
+  if (body.after !== undefined) stats.after = String(body.after).slice(0, 40);
+  const what = items.length ? `${items.length} 篇` : '1 則工作';
+  return {
+    day: /^\d{4}-\d{2}-\d{2}$/.test(body.day || '') ? body.day : today(),
+    source,
+    stage: 'dlq',
+    stats,
+    warnings: [`${TYPE_LABEL[type] || type}重試 ${attempts} 次仍失敗（${what}），可能是超過平台 CPU 或請求上限${id ? `｜訊息 ${String(id).slice(0, 36)}` : ''}`],
+  };
+}
+
+export async function recordDeadLetters(env, messages) {
+  const db = new DB(env.DB);
+  const kept = (await db.getState('dlq:messages')) || [];
+  for (const m of messages) {
+    const r = deadLetterRun(m.body, { attempts: m.attempts, id: m.id });
+    await db.logRun(r.day, r.source, r.stage, r.stats, r.warnings);
+    kept.unshift({ at: new Date().toISOString(), id: m.id, body: m.body });
+    console.error('dead-letter', r.source, r.stats.type, r.warnings[0]);
+  }
+  await db.setState('dlq:messages', kept.slice(0, 30));
 }

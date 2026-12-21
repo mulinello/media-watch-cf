@@ -50,8 +50,13 @@ export function healthIssues(runs, settings, blocked = [], { day = today(), now 
     const disc = todays.find((r) => r.stage === 'discover');
     if (disc && disc.stats.listed === 0 && !blocked.includes(s.name)) out.push(`${s.name}今天清單是 0 篇，網站可能改版或擋下`);
     // 佇列批次沒跑完：多半是超過免費方案的 CPU 或外部請求上限，訊息重試後被丟棄
-    const fetches = todays.filter((r) => r.stage === 'fetch').length;
-    if (disc && disc.stats.chunks > fetches && now - Date.parse(disc.at) > 30 * 60e3) out.push(`${s.name}有 ${disc.stats.chunks - fetches} 批沒有完成（可能超過 CPU 或請求上限）`);
+    const fetches = todays.filter((r) => r.stage === 'fetch' && !r.stats.retry).length;
+    // 進了 dead-letter queue 的批次另外列，不重複算成「沒有完成」
+    const dead = todays.filter((r) => r.stage === 'dlq');
+    const deadFetch = dead.filter((r) => r.stats.type === 'fetch');
+    if (dead.length) out.push(`${s.name}有 ${dead.reduce((a, r) => a + (r.stats.failed || 1), 0)} ${deadFetch.length ? '篇' : '則工作'}重試後仍失敗，已留底（可能超過平台 CPU 或請求上限）`);
+    const missing = (disc?.stats.chunks || 0) - fetches - deadFetch.length;
+    if (disc && missing > 0 && now - Date.parse(disc.at) > 30 * 60e3) out.push(`${s.name}有 ${missing} 批沒有完成（可能超過 CPU 或請求上限）`);
     const f = todays.filter((r) => r.stage === 'fetch');
     const items = f.reduce((a, r) => a + (r.stats.items || 0), 0);
     const errors = f.reduce((a, r) => a + (r.stats.errors || 0), 0);
@@ -61,6 +66,12 @@ export function healthIssues(runs, settings, blocked = [], { day = today(), now 
     const days = new Set(mine.map((r) => r.day));
     const kept = mine.filter((r) => r.stage === 'fetch').reduce((a, r) => a + (r.stats.kept || 0), 0);
     if (days.size >= 3 && kept === 0) out.push(`${s.name}連續 ${days.size} 天沒有收錄任何文章`);
+  }
+  // 不屬於單一媒體的工作（全庫重判、產業雷達）進了 dead-letter queue
+  const other = runs.filter((r) => r.day === day && r.stage === 'dlq' && !settings.sources[r.source]);
+  if (other.length) {
+    const types = [...new Set(other.map((r) => (String(r.source).startsWith('radar:') ? '產業雷達' : r.stats.type === 'reclassify' ? '全庫重判' : r.stats.type || '其他')))];
+    out.push(`${types.join('、')}有 ${other.length} 則佇列工作重試後仍失敗，已留底（可能超過平台 CPU 或請求上限）`);
   }
   return out;
 }
