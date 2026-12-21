@@ -26,6 +26,8 @@ HTTP /api/* ─► auth.js（Cloudflare Access 或 ADMIN_TOKEN）─► index.js
 | `src/core/search.js` | 全文搜尋：中文雙字切詞、查詢語法（AND、OR、-排除、引號）、篩選條件轉 SQL。索引表 `articles_fts`（FTS5），rowid 由文章 id 雜湊，內容沒變不重寫 |
 | `src/core/overrides.js` | 人工更正：判定與廣告主（`overrides` 表，永久保留），`judge()` 先跑規則再套更正，掃描與重判都沿用 |
 | `src/sources/index.js` | 五家抓取策略；新增媒體在這裡加物件，並把網域加進 `allowedHosts` |
+| `src/core/probes.js`、`src/probes.js` | 編號探測：重探時程與範圍（純函式）、待補清單（D1 `probes` 表，migration 0009）。商周 `cursor:bw-indep`、天下 `cursor:cw` 只記確認存在的最大編號 |
+| `src/backfill.js` | 90 天回補：商周、天下、今周刊依編號往回讀，限時段、慢速、被擋即停；`/api/backfill`（管理員） |
 | `src/net/http.js` | 對外請求：白名單、robots.txt、同站間隔、串流截斷、被擋即停 |
 | `src/net/browser.js` | Browser Run，只用在 SPA 頁面，每日秒數有上限 |
 | `src/pipeline.js` | 佇列流程與設定覆寫（D1 `state.settings` 可蓋過 `config/settings.json`） |
@@ -45,6 +47,7 @@ HTTP /api/* ─► auth.js（Cloudflare Access 或 ADMIN_TOKEN）─► index.js
 4-2. 多人使用與權限（migration 0003）：角色由高到低為 admin（系統管理員，可多人）、gm（總經理，看全部）、vp（副總經理，綁部門，只看本部門業務）、sales（業務，只看自己）。後端每個端點用 `can(a, need)` 與 `scopeOf(a, db)` 檢查，前端 `public/js/me.js` 只決定按鈕要不要出現。帳號由系統管理員管理；總經理、副總經理也可在帳號頁新增與調整業務（副總經理限本部門）。`ADMIN_EMAILS` 裡的帳號永遠是系統管理員、不能被降級或停用。逐筆使用紀錄（`audit` 表，`/api/audit`）只有系統管理員看得到；筆記內容不得寫進紀錄。新增會被使用者觸發的端點時，GET 加到 `VIEW_ACTIONS`，寫入動作呼叫 `db.audit()`，並在 `public/js/views/usage-labels.js` 補中文名稱。客戶的分級與備註用 `clientAccess()`：副總經理以上全部，業務只限被指派的客戶。寫入與帳號管理端點不用帳號快取（`FRESH_PATHS`），停用立即生效。首頁會預載的資料 API 不放進 `VIEW_ACTIONS`，改由頁面呼叫 `POST /api/event {page}` 記一次。提案拖放用 `POST /api/proposals/status {id, status, updated_at}`，版本不符回 409。
 4-3. 禁止爬蟲：`/robots.txt` 回 `Disallow: /`，所有回應帶 `X-Robots-Tag: noindex`；不要拿掉。
 4-4. 統計口徑（2026-12-21 復核）：風傳媒廣編專區只認 events.storm.mg 與 storm.mg/special；無日期且在 `campaignBaseline` 前看到的專區項目是歷年存檔，判廣編但不進帳本，並記 `articles.archive=1`（migration 0008），搜尋與 /api/summary 預設不列（搜尋勾「含風傳媒歷年專輯存檔」才出現）。今周刊廣編的出資者讀文章頁「XX 提供」欄（`articles.sponsor`，'-'＝讀過沒有），舊文章由 discover 每日補讀 `sponsorBackfill` 篇。整傳署名但標了「XX 提供」（可能是新聞稿轉發）或提供者欄還沒讀過的，判疑似、不進帳本；確定廣編只留讀過且沒有提供者，或標題摘要內文另有廣編字樣的（內文裡的整傳署名行本身不算）。只靠作者是機構名、沒有官方標示或其他廣編字樣的，判疑似。規則判出的高層專訪不進帳本與統計（多為記者新聞），只有人工更正為高層專訪的才算。統計的「檔數」＝同一廣告主相隔 21 天內算一檔。
+4-5. 編號探測與回補（2026-12-21）：游標只在抓到文章後前進（`recordProbes`），探測落空、逾時、被擋、額度用完都不推進；游標以下沒抓到的編號進 `probes` 待補清單，依 `probe.retryDays`（1、2、3、5、7、10、14、21、30 天）回頭重探，到期時已收錄的直接標找到、不發請求；排進抓取即借出一天，失敗或被平台中斷隔天自動再排。30 天後仍沒有的標 gone，列在 `GET /api/backfill` 的 `probes.gone`，供人工用瀏覽器核對（不做成排程依賴）。不要再加回「discover 直接把游標推到首頁最大編號」或「落後就只探最新幾篇、其餘丟掉」的寫法。90 天回補設定在 `settings.backfill`：只在 `hours` 時段（台北）跑，每步 `perStep` 篇、步間隨機 `stepGapSeconds`、同站間隔 `minIntervalMs`，每日 `perDay` 上限；遇 403、429、挑戰頁就停這家當天並記 `blocks`，累計 `maxBlocks` 次整個停止等管理員；`inflight` 沒清代表上一步被平台中斷，記在 `interrupts`。回補的文章 `first_seen` 記文章日期，不進日報。三家都補完才把 `coverage:start` 往前移。
 5. 改判定規則要同步加測試到 `test/classify.test.mjs`；改到「開頁才拿得到的欄位」時，既有資料需要重判（作者歸類 API 會自動重判該作者）。
 5-1. 產業雷達只收官方或已確認可用的公開來源；新增來源要先看 robots.txt 與使用條款（中央社 RSS 限非商業使用，未授權前不啟用）。客戶由規則比對，不讓 AI 認客戶；AI 每日上限 `ai.dailyMax`，摘要完成即清掉內文節錄；原文在提示詞內標為資料、不當指示。模型會被 Cloudflare 停用，換模型前查 developers.cloudflare.com/workers-ai/models。文章頁只抓來源自己的網域（`articleHosts` 可補列）；暫時性錯誤 `fetch_status=retry` 最多 3 次。
 5-2. `politeFetch` 不交給 fetch 自動轉址：每一跳都重新檢查 https、白名單與 robots.txt，最多 5 跳；要看 3xx 本身的呼叫端傳 `redirect: 'manual'`。
