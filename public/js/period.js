@@ -1,5 +1,5 @@
 // 全站期間：頂欄日曆選定的起訖（台北日期），今日、產業雷達、競媒統計、搜尋、使用狀況都讀這裡。
-// 只存本機（localStorage）。「近 N 天」「本月」「上個月」每次讀取時依今天重算，隔天打開不會停在舊日期。
+// 只存在這次瀏覽（sessionStorage）：每次開啟都從近 7 天開始，同一次瀏覽中換頁保持所選。「近 N 天」「本月」「上個月」每次讀取時依今天重算，隔天打開不會停在舊日期。
 import { el, icon } from './dom.js';
 
 const KEY = 'mw-period';
@@ -43,10 +43,17 @@ export function resolve(p, now = Date.now()) {
 
 function read() {
   try {
-    return JSON.parse(localStorage.getItem(KEY) || 'null');
+    return JSON.parse(sessionStorage.getItem(KEY) || 'null');
   } catch {
     return null;
   }
+}
+
+// 舊版把期間存在 localStorage，會蓋掉預設；清掉
+try {
+  localStorage.removeItem(KEY);
+} catch {
+  /* 無法存取就略過 */
 }
 
 /** 目前的全站期間 */
@@ -56,7 +63,7 @@ export const period = () => resolve(read());
 export function setPeriod(p) {
   const r = resolve(p);
   try {
-    localStorage.setItem(KEY, JSON.stringify(r.key === 'custom' ? { key: 'custom', from: r.from, to: r.to } : { key: r.key }));
+    sessionStorage.setItem(KEY, JSON.stringify(r.key === 'custom' ? { key: 'custom', from: r.from, to: r.to } : { key: r.key }));
   } catch (e) {
     console.warn('期間偏好無法儲存，本次仍生效', e);
   }
