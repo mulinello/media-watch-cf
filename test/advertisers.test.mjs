@@ -5,7 +5,7 @@ import SIGNALS from '../config/signals.json' with { type: 'json' };
 import CLIENTS from '../config/clients.json' with { type: 'json' };
 import AUTHORS from '../config/authors.json' with { type: 'json' };
 import SETTINGS from '../config/settings.json' with { type: 'json' };
-import { advertisersOf, summarizeAdvertisers, canonical } from '../src/core/advertisers.js';
+import { advertisersOf, summarizeAdvertisers, canonical, resolveAdvertiser, looksLikePerson, authorSponsor } from '../src/core/advertisers.js';
 import { classify } from '../src/core/classify.js';
 import { healthIssues } from '../src/report.js';
 
@@ -104,11 +104,63 @@ test('2026-12-21：今周刊「XX 提供」當廣告主，能對到客戶名單�
   assert.equal(btSponsor('<p>沒有這一欄</p>'), '-');
   const row = (sponsor) => ({ verdict: 'sponsored', title: '刷新紀錄！連續三屆勇奪大滿貫', author: '整合傳播企劃製作', sponsor, clients: [], industries: [] });
   assert.deepEqual(advertisersOf(row('中信金控'), ctx)[0], { advertiser: '中信', isClient: true, industry: advertisersOf(row('中信金控'), ctx)[0].industry });
-  assert.equal(advertisersOf(row('勤業眾信聯合會計師事務所'), ctx)[0].advertiser, '勤業眾信聯合會計師事務所');
+  assert.equal(advertisersOf(row('勤業眾信聯合會計師事務所'), ctx)[0].advertiser, '勤業眾信', '別名表歸到同一家');
   assert.equal(advertisersOf(row('-'), ctx)[0].advertiser, '');
   assert.equal(advertisersOf(row(null), ctx)[0].advertiser, '');
 });
 
 test('2026-12-21：風傳媒自家頻道不算機構作者', () => {
   for (const a of ['下班經濟學', '財經中心', '金牛幫幫忙']) assert.equal(classify({ source: 'storm', url: 'https://www.storm.mg/article/1', title: '普通', author: a, authorProvided: true }, ctx).verdict, 'editorial', a);
+});
+
+// 2026-12-21 廣告主辨識與歸戶（正式站近 30 天 60 篇確定廣編的實例）
+const adv = (row) => advertisersOf({ verdict: 'sponsored', clients: [], industries: [], ...row }, ctx).map((a) => a.advertiser);
+
+test('商周作者欄「Powered by X」就是廣告主，有沒有空格都認', () => {
+  assert.deepEqual(adv({ source: 'bw', badge: 'gtm_isAD=Y', author: 'Powered by DHL', title: '卡關風險提前預警！DHL如何用AI導入物流場景' }), ['DHL']);
+  assert.deepEqual(adv({ source: 'bw', badge: 'gtm_isAD=Y', author: 'Powered by泉月樓', title: '同一處風景，不同的旅行' }), ['泉月樓']);
+  assert.deepEqual(adv({ source: 'bw', badge: 'gtm_isAD=Y', author: 'Powered by HouseKeeper', title: '妙管家卡式爐怎麼選？' }), ['妙管家'], '英文名歸到中文名');
+  assert.deepEqual(adv({ source: 'bw', badge: 'gtm_isAD=Y', author: 'Powered by 中國信託銀行', title: '大繼承世代實務篇' }), ['中信'], '客戶名＋銀行歸客戶');
+  assert.deepEqual(adv({ source: 'bw', badge: 'gtm_isAD=Y', author: 'Powered by Cartier', title: '歲末贈禮' }), ['卡地亞']);
+  assert.deepEqual(adv({ source: 'bw', badge: 'gtm_isAD=Y', author: 'Powered by AI創新百強趨勢年會', title: '員工用AI省了時間' }), [''], '商周自辦活動不是廣告主');
+});
+
+test('客戶名後面接的是另一門生意時不歸客戶（新光保全不是新光金）', () => {
+  assert.deepEqual(adv({ source: 'bw', badge: 'gtm_isAD=Y', author: 'Powered by 新光保全', title: '新光保全攜手美國 Ubiquiti' }), ['新光保全']);
+  assert.deepEqual(adv({ author: '富邦產險', clients: ['富邦'] }), ['富邦'], '富邦產險仍歸富邦');
+});
+
+test('天下贊助徽章稿的作者欄就是贊助單位', () => {
+  assert.deepEqual(adv({ source: 'cw', badge: '贊助', author: 'KPMG', title: 'KPMG領袖學院論壇拆解2027經營競爭力' }), ['KPMG']);
+  assert.deepEqual(adv({ source: 'cw', badge: '贊助', author: '沃醫學', title: '從女性需求出發 沃醫學讓醫療科技走進生活' }), ['沃醫學']);
+  assert.deepEqual(adv({ source: 'cw', badge: '贊助', author: 'ROLEX', title: '勞力士支持神經科學家', clients: ['勞力士'] }), ['勞力士']);
+  assert.deepEqual(adv({ source: 'cw', badge: '贊助', author: '整合傳播部', title: '台中銀行如何在傳承中持續創新' }), [''], '天下整傳部不是廣告主');
+  assert.equal(authorSponsor({ author: '王小明', badge: '贊助' }, ctx), null, '已知記者不算贊助單位');
+});
+
+test('一篇稿只歸一個廣告主，同一家的不同寫法併成一家', () => {
+  assert.deepEqual(adv({ source: 'cw', badge: '贊助', author: '星展銀行', title: '星展基金會攜手銀天下發表2027無齡社會白皮書' }), ['星展銀行']);
+  assert.deepEqual(adv({ source: 'cw', badge: '贊助', author: '國立臺北科技大學', title: '北科大攜手美國德州大學阿靈頓分校打造雙聯EMBA' }), ['國立臺北科技大學']);
+  assert.deepEqual(adv({ title: '北科大攜手UTA打造雙聯EMBA', author: '廣編企劃' }), ['國立臺北科技大學'], '只有標題簡稱也歸到全名');
+  assert.deepEqual(adv({ source: 'bw', author: 'Powered by 國立中山大學管理學院', title: '中山EMBA台北班' }), ['國立中山大學']);
+  assert.equal(resolveAdvertiser('台灣企銀', ctx).advertiser, resolveAdvertiser('臺灣企銀', ctx).advertiser, '台臺同一家');
+  assert.equal(resolveAdvertiser('臺中歌劇院', ctx).advertiser, '臺中國家歌劇院');
+});
+
+test('個人姓名不當廣告主，標題另有企業時用標題', () => {
+  assert.equal(looksLikePerson('王齡憶'), true);
+  assert.equal(looksLikePerson('歐陽娜娜'), true);
+  for (const n of ['濃農本家', '沃醫學', '全誠建設', '泉月樓', '中信', 'KPMG', '林口長庚醫院', '王品']) assert.equal(looksLikePerson(n), false, n);
+  assert.deepEqual(adv({ source: 'bt', author: '廣告企畫製作', sponsor: '王齡憶', title: '把曾經渴望的溫暖化為力量，成就更多人的人生可能' }), ['']);
+  assert.deepEqual(adv({ source: 'bt', author: '廣告企畫製作', sponsor: '王齡憶', title: '永信攜手偏鄉學童' }), ['永信']);
+});
+
+test('標題提到別名表裡的已知廣告主', () => {
+  assert.deepEqual(adv({ source: 'bw', badge: 'gtm_isAD=Y', author: '廣編企劃', title: '解密2027企業關鍵字！安永曾于哲：讀懂COP31自然相關風險' }), ['安永']);
+});
+
+test('標題「機構＋董事長／總裁＋人名」：作者欄沒寫出資者時用標題點名的機構', () => {
+  assert.deepEqual(adv({ source: 'bw', badge: 'gtm_isAD=Y', author: '廣編企劃', title: '第一場路跑獻給全球缺水的孩子！台灣世界展望會董事長林啓峰邀請更多企業共跑' }), ['台灣世界展望會']);
+  assert.deepEqual(adv({ source: 'bt', author: '廣告企劃製作', sponsor: '-', title: '打造跨域健康平台 永信東南亞總裁李芳信：打進海外市場' }), ['永信東南亞']);
+  assert.deepEqual(adv({ source: 'bw', author: '廣編企劃', title: '黃仁勳不該當輝達執行長' }), [''], '職稱後面沒有人名不算');
 });

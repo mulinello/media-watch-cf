@@ -22,7 +22,7 @@ HTTP /api/* ─► auth.js（Cloudflare Access 或 ADMIN_TOKEN）─► index.js
 |---|---|
 | `src/core/classify.js` | 判定規則，純函式，改規則只動這裡和 `config/signals.json` |
 | `src/core/parse.js` | HTML、JSON-LD、sitemap 解析 |
-| `src/core/advertisers.js` | 廣告主歸戶（客戶名單＋作者欄機構名）與帳本訊號：新進、換媒體、停投、名單外 |
+| `src/core/advertisers.js` | 廣告主歸戶與帳本訊號（新進、換媒體、停投、名單外）。一篇只歸一個廣告主，依序取：作者欄出資者（商周 Powered by、天下贊助稿作者、機構署名）、今周「XX 提供」、標題「X攜手」、顯眼的客戶、標題提到別名表名稱、標題「機構＋董事長＋人名」。同一家的不同寫法在 `config/advertisers.json` 別名表合併（台臺、大小寫、公司字尾不分）；「客戶名＋銀行／金控／證券…」歸客戶，其他後綴（新光保全）是另一家；個人姓名與媒體自辦活動不入帳 |
 | `src/core/search.js` | 全文搜尋：中文雙字切詞、查詢語法（AND、OR、-排除、引號）、篩選條件轉 SQL。索引表 `articles_fts`（FTS5），rowid 由文章 id 雜湊，內容沒變不重寫 |
 | `src/core/overrides.js` | 人工更正：判定與廣告主（`overrides` 表，永久保留），`judge()` 先跑規則再套更正，掃描與重判都沿用 |
 | `src/sources/index.js` | 五家抓取策略；新增媒體在這裡加物件，並把網域加進 `allowedHosts` |
