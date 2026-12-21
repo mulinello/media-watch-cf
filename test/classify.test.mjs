@@ -137,3 +137,11 @@ test('2026-12-21 復核：品牌專輯歷年存檔（無日期、baseline 前看
   assert.equal(isZoneArchive({ ...it, date: '2026-12-01', firstSeen: '2026-12-13' }, '2026-12-14'), false, '有日期的照日期算');
   assert.equal(isZoneArchive({ ...it, firstSeen: '2026-12-13' }, null), false);
 });
+
+test('短詞子字串不算廣編：校名「工商服務」、一般句子「共同製作」；商周CEO學院是自家單位', () => {
+  assert.notEqual(C({ source: 'storm', title: '寒冬送暖', author: '', bodyMarks: ['工商服務'], authorProvided: false }).verdict, 'sponsored');
+  assert.notEqual(C({ source: 'storm', title: '中山工商服務隊到偏鄉', author: '', authorProvided: false }).verdict, 'sponsored');
+  assert.notEqual(C({ source: 'storm', title: '年節布置', summary: '與長輩共同製作節慶擺飾', author: '', authorProvided: false }).verdict, 'sponsored');
+  assert.equal(C({ source: 'storm', title: '【工商服務】新品上市', author: '', authorProvided: false }).verdict, 'sponsored');
+  assert.equal(C({ source: 'bw', title: '領導力課程', author: '商周CEO學院' }).verdict, 'editorial');
+});

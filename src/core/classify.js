@@ -30,6 +30,13 @@ const countIn = (text, term) => {
   return text.split(term).length - 1;
 };
 
+// 「工商服務」「工商時間」會出現在校名（中山工商服務隊）等一般文字裡，要在開頭、標點括號或「為／屬」之後才算標示
+const CONTEXT_MARKS = new Set(['工商服務', '工商時間']);
+export function markIn(text, m) {
+  if (!CONTEXT_MARKS.has(m)) return termIn(text, m);
+  return new RegExp(`(?:^|[\\s【\\[（(「『｜|:：、，,。；;]|為|屬|係)${m}`).test(text || '');
+}
+
 // ---------- 客戶與產業 ----------
 export function matchClients(item, clients, { sponsored = false } = {}) {
   const hits = [];
@@ -127,15 +134,16 @@ export function classify(item, ctx) {
   if (ak.kind === 'sponsored-phrase') strong.push('作者欄含廣編詞組');
   if (ak.kind === 'org-strong') strong.push(`作者是機構名（${ak.part}）`);
   if (ak.kind === 'org-client') strong.push('作者是客戶名單上的公司');
-  const strongHit = signals.strongMarks.filter((m) => termIn(markText, m) || (ak.kind !== 'reprint' && termIn(author, m)));
+  const strongHit = signals.strongMarks.filter((m) => markIn(markText, m) || (ak.kind !== 'reprint' && markIn(author, m)));
   if (strongHit.length) strong.push(`標題摘要有廣編字樣：${strongHit.slice(0, 3).join('、')}`);
   // 抓取時已在內文比對過的字樣（bodyMarks），或測試直接給的內文（body）
-  const bodyHit = item.bodyMarks?.length ? item.bodyMarks : item.body ? signals.bodyMarks.filter((m) => termIn(item.body, m)) : [];
+  // 舊資料存的字樣要再對一次現行清單（移出清單的短詞不再算）
+  const bodyHit = item.bodyMarks?.length ? item.bodyMarks.filter((m) => signals.bodyMarks.includes(m)) : item.body ? signals.bodyMarks.filter((m) => termIn(item.body, m)) : [];
   if (bodyHit.length) strong.push(`內文有廣編字樣：${bodyHit.slice(0, 3).join('、')}`);
 
   // 今周刊整傳署名的稿件：標了「XX 提供」的可能只是新聞稿轉發，出資者欄還沒讀過的也不確定，
   // 都列疑似；只有整傳自己寫（讀過、沒有提供者）或標題摘要內文另有廣編字樣的才算確定廣編
-  if (item.source === 'bt' && /整合傳播/.test(author) && !item.badge && !zoneTrusted(item) && !bodyHit.length && !signals.strongMarks.some((m) => termIn(markText, m)) && item.sponsor !== '-') {
+  if (item.source === 'bt' && /整合傳播/.test(author) && !item.badge && !zoneTrusted(item) && !bodyHit.length && !signals.strongMarks.some((m) => markIn(markText, m)) && item.sponsor !== '-') {
     reasons.push(item.sponsor ? `整傳署名但標「${item.sponsor} 提供」，可能是新聞稿轉發` : '整傳署名，提供者欄尚未讀取');
     return finish('suspect', 50);
   }
