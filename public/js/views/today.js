@@ -4,9 +4,9 @@ import { api } from '../api.js';
 import { heatmap, dotMatrix, gantt, legend, barList, sparkline, countUp, drill } from '../charts.js';
 import { searchHref } from '../drill.js';
 import { fold } from '../ui.js';
+import { period, periodQuery, setPeriod } from '../period.js';
 
 const RANGES = [7, 30, 90];
-let days = 30;
 let animated = false; // KPI 數字只在第一次載入時跳動
 
 function todoItems(o, go) {
@@ -69,7 +69,7 @@ function mediaTile(s) {
 }
 
 export default async function today({ go, refreshNav, store }) {
-  const [o, d] = await Promise.all([api('/api/overview'), api(`/api/dashboard?days=${days}`)]);
+  const [o, d] = await Promise.all([api('/api/overview'), api(`/api/dashboard?${periodQuery(RANGES)}`)]);
   store.counts.authors = o.pendingAuthors;
   refreshNav();
   const names = d.names;
@@ -85,11 +85,9 @@ export default async function today({ go, refreshNav, store }) {
         'button',
         {
           type: 'button',
-          'aria-pressed': String(n === days),
-          onclick: () => {
-            days = n;
-            go('today');
-          },
+          'aria-pressed': String(String(n) === period().key),
+          // 與頂欄期間同步：改這裡等於改全站期間
+          onclick: () => setPeriod({ key: String(n) }),
         },
         `近 ${n} 天`
       )

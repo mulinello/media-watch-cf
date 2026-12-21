@@ -3,32 +3,22 @@
 import { el, td, table, empty } from '../dom.js';
 import { api } from '../api.js';
 import { searchHref } from '../drill.js';
+import { period, setPeriod, PRESETS } from '../period.js';
 
-const tpe = (t) => new Date(t + 8 * 3600e3).toISOString().slice(0, 10);
-const ranges = {
-  '近 7 天': () => [tpe(Date.now() - 6 * 86400e3), tpe(Date.now())],
-  '近 30 天': () => [tpe(Date.now() - 29 * 86400e3), tpe(Date.now())],
-  上個月: () => {
-    const d = new Date(Date.now() + 8 * 3600e3);
-    const first = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() - 1, 1));
-    const last = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 0));
-    return [first.toISOString().slice(0, 10), last.toISOString().slice(0, 10)];
-  },
-};
 const top = (list, n, key = 'articles') => list.slice(0, n).map((x) => `${x.name} ${x[key]}`).join('、') || '無';
 
 export default async function stats() {
-  const pref = JSON.parse(sessionStorage.getItem('mw-stats-range') || 'null') || ranges['近 30 天']();
-  const fFrom = el('input', { type: 'date', 'aria-label': '開始日期', value: pref[0] });
-  const fTo = el('input', { type: 'date', 'aria-label': '結束日期', value: pref[1] });
-  const quick = Object.keys(ranges).map((k) => el('button', { type: 'button', class: 'btn', onclick: () => (([fFrom.value, fTo.value] = ranges[k]()), load()) }, k));
+  // 期間與頂欄同步：這裡改日期或按快速鍵，等於改全站期間，頁面會依新期間重畫
+  const pref = period();
+  const fFrom = el('input', { type: 'date', 'aria-label': '開始日期', value: pref.from });
+  const fTo = el('input', { type: 'date', 'aria-label': '結束日期', value: pref.to });
+  const quick = PRESETS.filter((x) => x.key !== '90').map((x) => el('button', { type: 'button', class: 'btn', 'aria-pressed': String(x.key === pref.key), onclick: () => setPeriod({ key: x.key }) }, x.label));
   const csv = el('a', { class: 'btn primary', download: '' }, '下載 CSV');
   const title = el('h2', {}, '競媒統計');
   const holder = el('div');
 
   async function load() {
     const q = `from=${encodeURIComponent(fFrom.value)}&to=${encodeURIComponent(fTo.value)}`;
-    sessionStorage.setItem('mw-stats-range', JSON.stringify([fFrom.value, fTo.value]));
     csv.href = `/api/stats.csv?${q}`;
     holder.replaceChildren(el('span', { class: 'label' }, '載入中'));
     let d;
@@ -99,7 +89,11 @@ export default async function stats() {
         : empty('這段期間的廣編都還認不出廣告主', '把作者欄常見的企業名加進客戶名單後，重判就會歸戶。')
     );
   }
-  [fFrom, fTo].forEach((x) => x.addEventListener('change', load));
+  [fFrom, fTo].forEach((x) =>
+    x.addEventListener('change', () => {
+      if (fFrom.value && fTo.value && fFrom.value <= fTo.value) setPeriod({ key: 'custom', from: fFrom.value, to: fTo.value });
+    })
+  );
   load();
 
   return el(

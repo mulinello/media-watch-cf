@@ -5,7 +5,7 @@ import { startScan, handleDiscover, handleFetch, reclassifyAuthor, makeRuntime, 
 import { summarizeAdvertisers } from './core/advertisers.js';
 import { summarizeStats, parseRange, statsCsv } from './core/stats.js';
 import { campaignsByAdvertiser } from './core/campaigns.js';
-import { buildDashboard, dashRange, timelineCampaigns } from './core/dashboard.js';
+import { buildDashboard, dashRange, rangeBetween, timelineCampaigns } from './core/dashboard.js';
 import { finalize, summary, overview, testDigest } from './report.js';
 import SETTINGS from '../config/settings.json' with { type: 'json' };
 import { validateClients, clean, cleanDay, cleanUrl, cleanText, cleanEmail, oneOf } from './validate.js';
@@ -154,13 +154,18 @@ async function teamApi(req, env, url, a, db) {
     return json({ ok: true });
   }
   // 逐筆操作紀錄（行為＋時間）：只有管理者看得到；可依人、天數、只看異動篩選
+  // from／to（頂欄期間）優先於 days
+  const auditSpan = () => (url.searchParams.has('from') ? parseRange(url.searchParams.get('from'), url.searchParams.get('to')) : null);
   if (p === '/api/audit' && m === 'GET') {
     if (!can(a, 'admin')) return forbid('admin');
     const days = Math.min(Math.max(Number(url.searchParams.get('days')) || 30, 1), 365);
+    const span = auditSpan();
+    if (span?.error) return json({ error: span.error }, 400);
     return json(
       await db.auditLog({
         user: cleanEmail(url.searchParams.get('user')),
         days,
+        span,
         changesOnly: url.searchParams.get('changes') === '1',
         limit: Math.min(Number(url.searchParams.get('limit')) || 500, 2000),
       })
@@ -169,21 +174,29 @@ async function teamApi(req, env, url, a, db) {
   if (p === '/api/audit.csv' && m === 'GET') {
     if (!can(a, 'admin')) return forbid('admin');
     const days = Math.min(Math.max(Number(url.searchParams.get('days')) || 30, 1), 365);
-    const rows = await db.auditLog({ user: cleanEmail(url.searchParams.get('user')), days, changesOnly: url.searchParams.get('changes') === '1', limit: 20000 });
+    const span = auditSpan();
+    if (span?.error) return json({ error: span.error }, 400);
+    const rows = await db.auditLog({ user: cleanEmail(url.searchParams.get('user')), days, span, changesOnly: url.searchParams.get('changes') === '1', limit: 20000 });
     const esc = csvCell;
     const tw = (iso) => new Date(Date.parse(iso) + 8 * 3600e3).toISOString().replace('T', ' ').slice(0, 19);
     const body = rows.map((r) => [tw(r.at), r.user_email, r.action, r.target, r.detail ? JSON.stringify(r.detail) : ''].map(esc).join(','));
-    await db.audit(me, 'export.audit', null, { days });
+    await db.audit(me, 'export.audit', null, span ? { from: span.from, to: span.to } : { days });
     return new Response('\ufeff' + ['時間（台北）,帳號,行為,對象,細節', ...body].join('\n'), {
-      headers: { 'content-type': 'text/csv; charset=utf-8', 'content-disposition': `attachment; filename="usage-log-${days}d.csv"`, ...SEC },
+      headers: { 'content-type': 'text/csv; charset=utf-8', 'content-disposition': `attachment; filename="usage-log-${span ? `${span.from}_${span.to}` : `${days}d`}.csv"`, ...SEC },
     });
   }
   // 使用統計（每人各類行為次數、使用天數、最後使用）：主管與管理者
   if (p === '/api/usage' && m === 'GET') {
     if (!can(a, 'vp')) return forbid('vp');
     const days = [7, 30, 90].includes(Number(url.searchParams.get('days'))) ? Number(url.searchParams.get('days')) : 30;
+    let span = null;
+    if (url.searchParams.has('from')) {
+      const r = parseRange(url.searchParams.get('from'), url.searchParams.get('to'));
+      if (r.error) return json({ error: r.error }, 400);
+      span = r;
+    }
     const scope = await scopeOf(a, db);
-    return json({ ...(await db.usage(days, scope)), scope: scope ? (a.dept ? `${a.dept}部門` : '自己') : '全部', canSeeLog: can(a, 'admin') });
+    return json({ ...(await db.usage(days, scope, span)), scope: scope ? (a.dept ? `${a.dept}部門` : '自己') : '全部', canSeeLog: can(a, 'admin') });
   }
 
   // 客戶分級、負責人
@@ -508,8 +521,16 @@ async function api(req, env, url, a) {
   }
   // 總覽儀表板：近 days 天（7／30／90）的廣編量、趨勢、各家、廣告主與產業
   if (p === '/api/dashboard' && m === 'GET') {
-    const days = [7, 30, 90].includes(Number(url.searchParams.get('days'))) ? Number(url.searchParams.get('days')) : 30;
-    const range = dashRange(days);
+    // 頂欄期間選擇器帶 from／to（最長 400 天）；否則用 days（7／30／90）
+    let range;
+    if (url.searchParams.has('from')) {
+      const r = parseRange(url.searchParams.get('from'), url.searchParams.get('to'));
+      if (r.error) return json({ error: r.error }, 400);
+      range = rangeBetween(r.from, r.to);
+    } else {
+      const days = [7, 30, 90].includes(Number(url.searchParams.get('days'))) ? Number(url.searchParams.get('days')) : 30;
+      range = dashRange(days);
+    }
     // 檔期往前多抓 21 天，期間開頭的檔期才不會被切掉起點
     const campSince = new Date(Date.parse(`${range.from}T00:00:00Z`) - 21 * 86400e3).toISOString().slice(0, 10);
     const [rows, spans, coverageStart, campRows] = await Promise.all([db.ledgerSince(range.prevFrom), db.advertiserSpans(), db.coverageStart(), db.ledgerForCampaigns({ since: campSince })]);

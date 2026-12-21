@@ -5,6 +5,7 @@
 import { $, el, icon, skeleton, errorBox, empty } from './dom.js';
 import { api, ApiError } from './api.js';
 import { me, can, ROLE_LABEL } from './me.js';
+import { initPeriodPicker } from './period.js';
 
 // 頂欄六區，依業務的工作排序；有子頁的區在頁首下方列子頁籤。need：最低角色（見 me.js）
 const SECTIONS = [
@@ -243,13 +244,35 @@ async function initUser() {
   }
 }
 
-$('#day').textContent = new Date().toLocaleDateString('zh-TW', { timeZone: 'Asia/Taipei' });
+// 頂欄時間：台北時間的日期與時分秒，每秒更新（對齊整秒，避免跳秒）
+const clockFmt = new Intl.DateTimeFormat('zh-TW', { timeZone: 'Asia/Taipei', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' });
+function tick() {
+  const parts = Object.fromEntries(clockFmt.formatToParts(new Date()).map((x) => [x.type, x.value]));
+  $('#day').textContent = `${parts.year}/${parts.month}/${parts.day} ${parts.hour}:${parts.minute}:${parts.second}`;
+  setTimeout(tick, 1000 - (Date.now() % 1000) + 5);
+}
+tick();
 initScale();
 initMenu();
 initSwipe();
 measureTopbar();
 window.addEventListener('resize', measureTopbar);
 window.addEventListener('hashchange', render);
+// 頂欄全站期間：改了就重畫目前頁面（有期間的頁面都讀 period.js）
+initPeriodPicker($('#period'));
+// 搜尋頁的期間寫在網址：頂欄改期間時先拿掉，讓搜尋改用新的全站期間
+window.addEventListener('mw-period', () => {
+  const strip = (q) => {
+    const sp = new URLSearchParams(q || '');
+    for (const k of ['range', 'from', 'to', 'page']) sp.delete(k);
+    return sp.toString();
+  };
+  if (sessionStorage.getItem('mw-search')) sessionStorage.setItem('mw-search', strip(sessionStorage.getItem('mw-search')));
+  const { s, param } = route();
+  if (s.key === 'search' && param.includes('=')) history.replaceState(null, '', `#search/${strip(param)}`);
+  render();
+  measureTopbar();
+});
 // 左上角 LOGO 回到今日；已在今日時重新整理並捲回頂端
 $('.brand-home').addEventListener('click', (e) => {
   e.preventDefault();

@@ -531,9 +531,10 @@ export class DB {
   async audit(user, action, target, detail) {
     await this.auditStmt(user, action, target, detail).run();
   }
-  async auditLog({ user = null, days = 30, changesOnly = false, limit = 500 } = {}) {
+  async auditLog({ user = null, days = 30, span = null, changesOnly = false, limit = 500 } = {}) {
     const where = ['at >= ?'];
-    const args = [new Date(Date.now() - days * 86400e3).toISOString()];
+    const args = [span ? new Date(Date.parse(`${span.from}T00:00:00+08:00`)).toISOString() : new Date(Date.now() - days * 86400e3).toISOString()];
+    if (span) where.push('at < ?'), args.push(new Date(Date.parse(`${span.to}T00:00:00+08:00`) + 86400e3).toISOString());
     if (user) where.push('user_email = ?'), args.push(user);
     if (changesOnly) where.push("action NOT LIKE 'view.%'");
     const n = Math.min(Math.max(Math.trunc(Number(limit)) || 500, 1), 20000);
@@ -541,17 +542,19 @@ export class DB {
     return results.map((r) => ({ ...r, detail: J(r.detail, null) }));
   }
   /** 使用狀況：每人每種行為的次數、使用天數、最後使用時間，加上每日活躍人數與熱門搜尋字 */
-  async usage(days, owners = null) {
-    const since = new Date(Date.now() - days * 86400e3).toISOString();
+  async usage(days, owners = null, span = null) {
+    // span＝{ from, to }（台北日期）時改用起訖：起日 00:00 到迄日隔天 00:00（台北）
+    const since = span ? new Date(Date.parse(`${span.from}T00:00:00+08:00`)).toISOString() : new Date(Date.now() - days * 86400e3).toISOString();
+    const until = span ? new Date(Date.parse(`${span.to}T00:00:00+08:00`) + 86400e3).toISOString() : '9999';
     // 範圍名單以 JSON 傳一個參數，人數再多也不會超過 D1 每句 100 個參數
     const only = owners ? ' AND user_email IN (SELECT value FROM json_each(?))' : '';
     const oa = owners ? [JSON.stringify(owners)] : [];
     const day = "substr(datetime(at, '+8 hours'), 1, 10)";
     const [byAction, byDay, perDay, terms, users] = await Promise.all([
-      this.d1.prepare(`SELECT user_email, action, COUNT(*) AS n, MAX(at) AS last FROM audit WHERE at >= ?${only} GROUP BY user_email, action`).bind(since, ...oa).all(),
-      this.d1.prepare(`SELECT user_email, COUNT(DISTINCT ${day}) AS days FROM audit WHERE at >= ?${only} GROUP BY user_email`).bind(since, ...oa).all(),
-      this.d1.prepare(`SELECT ${day} AS day, COUNT(DISTINCT user_email) AS users, COUNT(*) AS n FROM audit WHERE at >= ?${only} GROUP BY day ORDER BY day`).bind(since, ...oa).all(),
-      this.d1.prepare(`SELECT target AS q, COUNT(*) AS n, COUNT(DISTINCT user_email) AS users FROM audit WHERE at >= ?${only} AND action = 'view.search' AND target IS NOT NULL GROUP BY target ORDER BY n DESC LIMIT 30`).bind(since, ...oa).all(),
+      this.d1.prepare(`SELECT user_email, action, COUNT(*) AS n, MAX(at) AS last FROM audit WHERE at >= ? AND at < ?${only} GROUP BY user_email, action`).bind(since, until, ...oa).all(),
+      this.d1.prepare(`SELECT user_email, COUNT(DISTINCT ${day}) AS days FROM audit WHERE at >= ? AND at < ?${only} GROUP BY user_email`).bind(since, until, ...oa).all(),
+      this.d1.prepare(`SELECT ${day} AS day, COUNT(DISTINCT user_email) AS users, COUNT(*) AS n FROM audit WHERE at >= ? AND at < ?${only} GROUP BY day ORDER BY day`).bind(since, until, ...oa).all(),
+      this.d1.prepare(`SELECT target AS q, COUNT(*) AS n, COUNT(DISTINCT user_email) AS users FROM audit WHERE at >= ? AND at < ?${only} AND action = 'view.search' AND target IS NOT NULL GROUP BY target ORDER BY n DESC LIMIT 30`).bind(since, until, ...oa).all(),
       this.listUsers(),
     ]);
     const inScope = (e) => !owners || owners.includes(e);
@@ -563,7 +566,7 @@ export class DB {
       if (!p.last || r.last > p.last) p.last = r.last;
     }
     for (const r of byDay.results) if (people.get(r.user_email)) people.get(r.user_email).days = r.days;
-    return { days, since, people: [...people.values()].sort((a, b) => (b.last || '').localeCompare(a.last || '')), perDay: perDay.results, terms: terms.results };
+    return { days: span ? Math.round((Date.parse(until) - Date.parse(since)) / 86400e3) : days, since, from: span?.from || null, to: span?.to || null, people: [...people.values()].sort((a, b) => (b.last || '').localeCompare(a.last || '')), perDay: perDay.results, terms: terms.results };
   }
 
   // ---------- 客戶分級 ----------
