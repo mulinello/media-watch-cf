@@ -23,3 +23,11 @@ test('開瀏覽器間隔：超過 21 秒不用等，最多等 25 秒', async () 
   await launchGate(fakeRt({ 'browser:lastLaunch': { at: 999999 } }), async (ms) => (slept = ms), () => 0);
   assert.equal(slept, 25000);
 });
+
+test('Browser Run 每月上限：月用量到 monthlySecondsBudget 就停用，未設上限只看每日', async () => {
+  const { browserAvailable, monthKey } = await import('../src/net/browser.js');
+  const rt = (state, browser) => ({ env: { BROWSER: {} }, settings: { browser }, db: { getState: async (k) => state[k] } });
+  assert.equal(await browserAvailable(rt({ [monthKey()]: { seconds: 32400 } }, { dailySecondsBudget: 3600, monthlySecondsBudget: 32400 })), false);
+  assert.equal(await browserAvailable(rt({ [monthKey()]: { seconds: 32399 } }, { dailySecondsBudget: 3600, monthlySecondsBudget: 32400 })), true);
+  assert.equal(await browserAvailable(rt({ [monthKey()]: { seconds: 99999 } }, { dailySecondsBudget: 3600 })), true);
+});

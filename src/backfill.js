@@ -11,7 +11,7 @@
 import SETTINGS from '../config/settings.json' with { type: 'json' };
 import { makeRuntime, build, save, today } from './pipeline.js';
 import { SOURCES } from './sources/index.js';
-import { browserAvailable } from './net/browser.js';
+import { browserAvailable, monthKey } from './net/browser.js';
 import { existingPids, recordProbes } from './probes.js';
 import { inHours, secondsToWindow, stepDelay, btPostId, prevDay, olderThan, DAY } from './core/probes.js';
 
@@ -93,6 +93,13 @@ export async function backfillStatus(env) {
   const rt = await makeRuntime(env);
   const out = {};
   for (const s of BACKFILL_SOURCES) out[s] = (await rt.db.getState(KEY(s))) || { status: 'idle' };
+  const b = rt.settings.browser || {};
+  out.browser = {
+    today: (await rt.db.getState(`browser:${new Date().toISOString().slice(0, 10)}`))?.seconds || 0,
+    month: (await rt.db.getState(monthKey()))?.seconds || 0,
+    dailyBudget: b.dailySecondsBudget ?? 480,
+    monthlyBudget: b.monthlySecondsBudget ?? null,
+  };
   return out;
 }
 
@@ -128,6 +135,8 @@ async function step(env, { source, token, quotaWaits = 0 }) {
   // 暫停（被擋）到期：由排好的下一步自己續跑
   if (st.status === 'paused' && now >= (st.pausedUntil || 0)) Object.assign(st, { status: 'running', note: '' });
   if (st.status !== 'running') return;
+  // 回補天數改了（例如 90 天改 60 天）：終點依開始日與目前設定重算，已在跑的也照新範圍停
+  if (st.startedAt && bf.days) st.cutoff = twDay(Date.parse(st.startedAt) - bf.days * DAY);
   const day = today();
   if (st.inflight) {
     st.interrupts = cap([...(st.interrupts || []), { at: st.inflight.at, what: 'step', from: st.inflight.from }]);
@@ -157,8 +166,12 @@ async function step(env, { source, token, quotaWaits = 0 }) {
 
   if (source === 'cw' && todo.length) {
     const used = (await rt.db.getState(`browser:${new Date().toISOString().slice(0, 10)}`))?.seconds || 0;
-    if (!(await browserAvailable(rt)) || used >= (rt.settings.browser?.dailySecondsBudget ?? 480) - (cfg.browserReserveSeconds ?? 30)) {
-      st.note = 'Browser Run 今日額度已用完，明天再補';
+    const monthly = rt.settings.browser?.monthlySecondsBudget;
+    const month = monthly ? (await rt.db.getState(monthKey()))?.seconds || 0 : 0;
+    // 每月額度留 monthReserveSeconds 給每日掃描（財訊、天下），回補不吃掉
+    const monthFull = monthly && month >= monthly - (cfg.monthReserveSeconds ?? 7200);
+    if (!(await browserAvailable(rt)) || monthFull || used >= (rt.settings.browser?.dailySecondsBudget ?? 480) - (cfg.browserReserveSeconds ?? 30)) {
+      st.note = monthFull ? 'Browser Run 本月回補額度已用完，留給每日掃描' : 'Browser Run 今日額度已用完，明天再補';
       return schedule(env, rt.db, source, st, nextDayWindow(now, bf.hours));
     }
   }
@@ -223,7 +236,7 @@ async function step(env, { source, token, quotaWaits = 0 }) {
     if (!olderThan(r.art.date, twDay(now - (rt.settings.windowDays || 30) * DAY))) recent = true;
     if (source === 'bt') st.next.miss = 0;
     const row = build(rt, { url: r.url, source, pid, backfill: true }, r.art);
-    // 早於起點的連續篇數：商周、天下編號往回走到 90 天前就停
+    // 早於起點的連續篇數：商周、天下編號往回走到 回補起點（settings.backfill.days）就停
     if (olderThan(r.art.date, st.cutoff)) st.oldStreak = (st.oldStreak || 0) + 1;
     else st.oldStreak = 0;
     if (row?.kept) {

@@ -71,20 +71,20 @@
       "dailyMax": 40
     }
   },
-  "browser": { "dailySecondsBudget": 560, "pageTimeoutMs": 20000, "extraHosts": ["ajax.googleapis.com", "cdnjs.cloudflare.com", "cdn.jsdelivr.net", "unpkg.com"] },
+  "browser": { "dailySecondsBudget": 3600, "monthlySecondsBudget": 32400, "pageTimeoutMs": 20000, "extraHosts": ["ajax.googleapis.com", "cdnjs.cloudflare.com", "cdn.jsdelivr.net", "unpkg.com"] },
   "probe": { "retryDays": [1, 2, 3, 5, 7, 10, 14, 21, 30], "maxLeases": 12, "gapMax": 400, "keepDays": 60, "maxJump": 500 },
   "backfill": {
     "enabled": true,
     "autoStart": true,
-    "days": 90,
+    "days": 60,
     "hours": [[13, 17], [19, 23], [1, 5]],
     "stepGapSeconds": [120, 300],
     "minIntervalMs": 4000,
     "maxBlocks": 3,
     "sources": {
-      "bt": { "perStep": 8, "perDay": 1200, "missStop": 10, "maxSeq": 400, "writeBudget": 4000 },
-      "bw": { "perStep": 2, "perDay": 300, "oldStop": 3, "maxWalk": 2000, "writeBudget": 4000 },
-      "cw": { "perStep": 5, "perDay": 150, "oldStop": 3, "maxWalk": 6000, "browserReserveSeconds": 30, "writeBudget": 1500 }
+      "bt": { "perStep": 8, "perDay": 100, "missStop": 10, "maxSeq": 400, "writeBudget": 15000 },
+      "bw": { "perStep": 2, "perDay": 100, "oldStop": 3, "maxWalk": 2000, "writeBudget": 15000 },
+      "cw": { "perStep": 5, "perDay": 100, "oldStop": 3, "maxWalk": 6000, "browserReserveSeconds": 30, "monthReserveSeconds": 7200, "writeBudget": 15000 }
     }
   },
   "notify": {
