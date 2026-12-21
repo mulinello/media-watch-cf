@@ -1,10 +1,12 @@
 // 全站期間：頂欄日曆選定的起訖（台北日期），今日、產業雷達、競媒統計、搜尋、使用狀況都讀這裡。
-// 只存本機（localStorage）。「近 N 天」「本月」「上個月」每次讀取時依今天重算，隔天打開不會停在舊日期。
+// 只存在這次瀏覽（sessionStorage）：每次開啟都從近 7 天開始，同一次瀏覽中換頁保持所選。「近 N 天」「本月」「上個月」每次讀取時依今天重算，隔天打開不會停在舊日期。
 import { el, icon } from './dom.js';
 
 const KEY = 'mw-period';
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const ROLLING = [7, 30, 90, 180];
+// 沒選過期間時的預設：近 7 天（Stephen 指定）
+const DEFAULT = '7';
 export const PRESETS = [
   { key: '7', label: '近 7 天' },
   { key: '30', label: '近 30 天' },
@@ -21,7 +23,7 @@ const valid = (d) => DAY.test(d || '') && !Number.isNaN(Date.parse(`${d}T00:00:0
 /** 期間設定 → { key, from, to, days?, label }。days 只在「近 N 天」時有，頁面可沿用原本的 days 參數 */
 export function resolve(p, now = Date.now()) {
   const today = tpe(now);
-  const key = String(p?.key || '30');
+  const key = String(p?.key || DEFAULT);
   if (ROLLING.includes(Number(key)) && /^\d+$/.test(key)) {
     const n = Number(key);
     return { key, days: n, from: shift(today, -(n - 1)), to: today, label: `近 ${n} 天` };
@@ -36,15 +38,22 @@ export function resolve(p, now = Date.now()) {
     const y = from.slice(0, 4) !== to.slice(0, 4) || from.slice(0, 4) !== today.slice(0, 4);
     return { key, from, to, label: from === to ? short(from, y) : `${short(from, y)}–${short(to, y)}` };
   }
-  return resolve({ key: '30' }, now);
+  return resolve({ key: DEFAULT }, now);
 }
 
 function read() {
   try {
-    return JSON.parse(localStorage.getItem(KEY) || 'null');
+    return JSON.parse(sessionStorage.getItem(KEY) || 'null');
   } catch {
     return null;
   }
+}
+
+// 舊版把期間存在 localStorage，會蓋掉預設；清掉
+try {
+  localStorage.removeItem(KEY);
+} catch {
+  /* 無法存取就略過 */
 }
 
 /** 目前的全站期間 */
@@ -54,7 +63,7 @@ export const period = () => resolve(read());
 export function setPeriod(p) {
   const r = resolve(p);
   try {
-    localStorage.setItem(KEY, JSON.stringify(r.key === 'custom' ? { key: 'custom', from: r.from, to: r.to } : { key: r.key }));
+    sessionStorage.setItem(KEY, JSON.stringify(r.key === 'custom' ? { key: 'custom', from: r.from, to: r.to } : { key: r.key }));
   } catch (e) {
     console.warn('期間偏好無法儲存，本次仍生效', e);
   }
