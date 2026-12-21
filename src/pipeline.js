@@ -6,6 +6,7 @@ import { SOURCES } from './sources/index.js';
 import { classify, shouldKeep, gate, inWindow, idOf, isZoneArchive } from './core/classify.js';
 import { advertisersOf, clientIndex } from './core/advertisers.js';
 import { applyOverride, overrideAdvertisers } from './core/overrides.js';
+import { recordProbes } from './probes.js';
 
 export const today = () => new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 10); // 台北日期
 
@@ -101,6 +102,7 @@ export async function handleFetch(env, { source, day, items, attempt = 0 }) {
   if (src.fetchAll && src.useFetchAll?.(rt)) return fetchAllChunk(env, rt, src, { source, day, items, attempt });
   const rows = [];
   const pendingBlocked = [];
+  const outcomes = []; // 編號探測的結果：找到或落空（例外、被擋不算，隔天再排）
   let blocked = false;
   for (const item of items) {
     if (blocked) {
@@ -125,6 +127,7 @@ export async function handleFetch(env, { source, day, items, attempt = 0 }) {
       rt.stats.robots = (rt.stats.robots || 0) + 1;
       continue;
     }
+    if (item.pid) outcomes.push({ pid: item.pid, found: Boolean(art) });
     if (!art) {
       rt.stats.miss = (rt.stats.miss || 0) + 1;
       continue;
@@ -143,6 +146,7 @@ export async function handleFetch(env, { source, day, items, attempt = 0 }) {
       }
     }
     for (const { item, art } of rescued) {
+      if (item?.pid) outcomes.push({ pid: item.pid, found: Boolean(art?.title) });
       const row = build(rt, item, art);
       if (row) rows.push(row);
     }
@@ -150,16 +154,19 @@ export async function handleFetch(env, { source, day, items, attempt = 0 }) {
     if (!rescued.length) await rt.db.setState(`blocked:${source}:${day}`, { at: Date.now() });
   }
   await save(rt, rows);
+  await recordProbes(rt, source, outcomes);
   Object.assign(rt.stats, { items: items.length, stored: rows.length, kept: rows.filter((r) => r.kept).length });
   await rt.db.logRun(day, source, 'fetch', rt.stats, rt.warnings);
 }
 
-function build(rt, item, art) {
+export function build(rt, item, art) {
   const merged = { ...item, ...Object.fromEntries(Object.entries(art).filter(([, v]) => v !== '' && v != null)) };
   merged.source = item.source;
   if (item.source === 'bw') merged.zone = false; // 商周 /indep/ 不一定是廣編，只信 gtm_isAD
   if (gate(merged)) return null;
-  if (!inWindow(merged.date, rt.settings.windowDays)) return null;
+  // 回補的文章放寬到回補天數（加 3 天緩衝），其餘照收錄期間
+  const days = item.backfill ? (rt.settings.backfill?.days || 90) + 3 : rt.settings.windowDays;
+  if (!inWindow(merged.date, days)) return null;
   return judge(rt, { ...merged, id: idOf(merged.url) });
 }
 
@@ -248,12 +255,14 @@ async function fetchAllChunk(env, rt, src, { source, day, items, attempt }) {
     return;
   }
   const rows = [];
+  const outcomes = [];
   for (const r of results) {
     if (r.blocked) {
       rt.warn(`被擋（${r.status}）：${r.item.url}，今天停止此來源`);
       await rt.db.setState(`blocked:${source}:${day}`, { at: Date.now(), status: r.status });
       break;
     }
+    if (r.item?.pid) outcomes.push({ pid: r.item.pid, found: Boolean(r.art) });
     if (!r.art) {
       rt.stats.miss = (rt.stats.miss || 0) + 1;
       continue;
@@ -262,6 +271,7 @@ async function fetchAllChunk(env, rt, src, { source, day, items, attempt }) {
     if (row) rows.push(row);
   }
   await save(rt, rows);
+  await recordProbes(rt, source, outcomes);
   Object.assign(rt.stats, { items: items.length, stored: rows.length, kept: rows.filter((r) => r.kept).length });
   await rt.db.logRun(day, source, 'fetch', rt.stats, rt.warnings);
 }
