@@ -87,5 +87,12 @@
       "cw": { "perStep": 5, "perDay": 150, "oldStop": 3, "maxWalk": 6000, "browserReserveSeconds": 30 }
     }
   },
-  "notify": { "line": true, "maxItems": 30 }
+  "notify": {
+    "line": true,
+    "maxItems": 30,
+    "slack": true,
+    "email": { "enabled": true, "from": "競媒廣編雷達 <radar@mail.inteagent.com>" },
+    "alwaysSend": false,
+    "dashboardUrl": "https://media-watch.inteagent.workers.dev/"
+  }
 }

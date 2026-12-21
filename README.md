@@ -30,6 +30,11 @@
    程式會自己驗證 Access 的簽章與 email，不只看標頭；Access 設錯時是擋下而不是放行。
    - ADMIN_TOKEN（選填）：給排程工具或 AI 助理呼叫 `/api/*`，Secret 內容為 32 字元以上的亂數。只能呼叫 API，不能開儀表板。
 5. LINE 推播（選用）：新增 Secret `LINE_CHANNEL_TOKEN` 與 `LINE_USER_ID`。
+   Slack 與 Email 每日摘要（選用，台北 12:00 與日報同時送；沒有新廣編、重點客戶新聞與警示時不送）。以下都設成 Worker 的 Secret（Settings → Variables and Secrets → Add → Type 選 Secret），沒設的管道自動略過：
+   - `SLACK_WEBHOOK_URL`：Slack App 的 Incoming Webhook 網址（https://hooks.slack.com/services/…），決定送到哪個頻道。
+   - `RESEND_API_KEY`：Resend 的 API 金鑰（權限選 Sending access）。寄件人在 `config/settings.json` 的 `notify.email.from`，網域要先在 Resend 驗證。
+   - `NOTIFY_EMAIL_TO`：收件人，多人用逗號分隔（最多 10 位）。
+   設好後到儀表板「管理 → 執行紀錄」按「測試通知」，Slack 與 Email 各送一封測試摘要（10 分鐘限一次）。
 6. 第一次掃描：開儀表板按「立即掃描」，約 10 分鐘後重新整理；或等隔天 09:00 自動執行。
 
 之後每次 push 到 main，Cloudflare 會自動重新部署。

@@ -28,6 +28,7 @@ export const ACTION = {
   'clients.save': '儲存客戶名單',
   scan: '手動掃描',
   backfill: '回補控制',
+  'notify.test': '測試通知',
   'user.add': '新增帳號',
   'user.update': '修改帳號',
   'dept.add': '新增部門',

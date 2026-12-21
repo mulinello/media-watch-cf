@@ -281,6 +281,17 @@ export class DB {
     return results.map((r) => this.rowToItem(r));
   }
 
+  /** 文章 id → 廣告主（帳本第一筆）；通知摘要用 */
+  async advertisersOf(ids) {
+    const out = {};
+    for (let i = 0; i < ids.length; i += 50) {
+      const part = ids.slice(i, i + 50);
+      const { results } = await this.d1.prepare(`SELECT article_id, advertiser FROM ledger WHERE article_id IN (${part.map(() => '?').join(',')})`).bind(...part).all();
+      for (const r of results) out[r.article_id] ||= r.advertiser;
+    }
+    return out;
+  }
+
   async pendingAuthors({ days = 30, limit = 200 } = {}) {
     const since = new Date(Date.now() - days * 86400e3).toISOString();
     const { results } = await this.d1
