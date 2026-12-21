@@ -1,4 +1,4 @@
-// 今日：上方是「我的客戶動態」（負責客戶的競媒廣編、提案到期），下方是競媒總覽儀表板。
+// 今日：上方是競媒總覽儀表板，下方是「我的客戶動態」（負責客戶的競媒廣編、提案到期）。
 // 客戶指派與提案的端點由多人使用版提供，產業新聞由產業雷達提供，還沒上線時略過該區。
 import { el, fmtDate, safeUrl } from '../dom.js';
 import { barList } from '../charts.js';
@@ -88,8 +88,9 @@ export default async function home(ctx) {
   return el(
     'div',
     {},
+    // 總覽數字放最上面，客戶動態與提案接在後面（2026-12-21 Stephen 要求）
+    dash,
     el('div', { class: 'grid home-top' }, ...blocks.map((b) => el('div', { class: blocks.length === 2 ? 'span-6' : 'span-12' }, b))),
-    news?.items?.length ? el('div', { class: 'grid home-top' }, el('div', { class: 'span-12' }, clientNews(news, asg.scope === 'mine', ctx.go))) : null,
-    dash
+    news?.items?.length ? el('div', { class: 'grid home-top' }, el('div', { class: 'span-12' }, clientNews(news, asg.scope === 'mine', ctx.go))) : null
   );
 }

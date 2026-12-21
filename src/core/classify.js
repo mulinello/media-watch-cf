@@ -133,6 +133,13 @@ export function classify(item, ctx) {
   const bodyHit = item.bodyMarks?.length ? item.bodyMarks : item.body ? signals.bodyMarks.filter((m) => termIn(item.body, m)) : [];
   if (bodyHit.length) strong.push(`內文有廣編字樣：${bodyHit.slice(0, 3).join('、')}`);
 
+  // 今周刊整傳署名的稿件：標了「XX 提供」的可能只是新聞稿轉發，出資者欄還沒讀過的也不確定，
+  // 都列疑似；只有整傳自己寫（讀過、沒有提供者）或標題摘要內文另有廣編字樣的才算確定廣編
+  if (item.source === 'bt' && /整合傳播/.test(author) && !item.badge && !zoneTrusted(item) && !bodyHit.length && !signals.strongMarks.some((m) => termIn(markText, m)) && item.sponsor !== '-') {
+    reasons.push(item.sponsor ? `整傳署名但標「${item.sponsor} 提供」，可能是新聞稿轉發` : '整傳署名，提供者欄尚未讀取');
+    return finish('suspect', 50);
+  }
+
   if (strong.length) {
     reasons.push(...strong);
     return finish('sponsored', Math.min(95, 70 + (strong.length - 1) * 10));
