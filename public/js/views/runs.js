@@ -2,8 +2,8 @@
 import { el, td, table, empty } from '../dom.js';
 import { api } from '../api.js';
 
-const STAGE = { discover: '找新網址', fetch: '抓取判定', finalize: '收尾日報', reclassify: '全庫重判', backfill: '補摘要' };
-const KEYS = { listed: '清單', fresh: '新網址', items: '處理', stored: '寫入', kept: '收錄', miss: '不存在', errors: '錯誤', requests: '請求', bytes: '下載量', browserSeconds: '瀏覽器秒數', autoJournalist: '自動歸記者', pruned: '清除', line: 'LINE', total: '重判', changed: '判定改變', skipped: '略過', done: '完成', failed: '失敗' };
+const STAGE = { discover: '找新網址', fetch: '抓取判定', finalize: '收尾日報', reclassify: '全庫重判', backfill: '補摘要', dlq: '重試仍失敗' };
+const KEYS = { listed: '清單', fresh: '新網址', items: '處理', stored: '寫入', kept: '收錄', miss: '不存在', errors: '錯誤', requests: '請求', bytes: '下載量', browserSeconds: '瀏覽器秒數', autoJournalist: '自動歸記者', pruned: '清除', line: 'LINE', total: '重判', changed: '判定改變', skipped: '略過', done: '完成', failed: '失敗', requeued: '重排', browserPages: '瀏覽器頁數', browserPageErrors: '單頁失敗', browserBlockedReq: '擋第三方請求', attempts: '重試次數' };
 
 const fmt = (stats) =>
   Object.entries(stats)

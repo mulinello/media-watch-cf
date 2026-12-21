@@ -65,6 +65,12 @@ export async function politeFetch(rt, url, o = {}) {
   throw new Error(`轉址超過 ${MAX_HOPS} 次：${url}`);
 }
 
+export function hostGap(settings, host, rnd = Math.random) {
+  const per = settings.hostIntervalMs?.[host];
+  if (per) return per + Math.floor(rnd() * per * 0.5);
+  return (settings.minIntervalMs ?? 1000) + Math.floor(rnd() * 300);
+}
+
 async function fetchOnce(rt, url, o) {
   const { settings } = rt;
   const u = assertAllowed(settings, url, o.hosts);
@@ -73,8 +79,9 @@ async function fetchOnce(rt, url, o) {
     // robotsUnknown：暫時取不到 robots.txt（網路錯誤、5xx），不是網站明確禁止
     return { status: 0, text: '', url, robots: true, robotsUnknown: robotsState(u) === 'unknown' };
   }
-  // 同站間隔：預設 1 秒，加 0～300 ms 抖動，避免整齊的機器節奏
-  const gap = (settings.minIntervalMs ?? 1000) + Math.floor(Math.random() * 300);
+  // 同站間隔：預設 1 秒，加 0～300 ms 抖動，避免整齊的機器節奏；
+  // 對自動化程式較敏感的網站可在 hostIntervalMs 拉長，抖動放大到間隔的一半
+  const gap = hostGap(settings, u.hostname);
   const wait = (lastHit.get(u.hostname) || 0) + gap - Date.now();
   if (wait > 0) await sleep(wait);
   lastHit.set(u.hostname, Date.now());

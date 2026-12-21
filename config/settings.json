@@ -4,6 +4,7 @@
   "archiveDays": 1095,
   "timeoutMs": 20000,
   "minIntervalMs": 1000,
+  "hostIntervalMs": { "www.businessweekly.com.tw": 4000, "www.cw.com.tw": 4000 },
   "maxBytes": 600000,
   "bodyReadMaxBytes": 120000,
   "bodyReadPerChunk": 4,
@@ -59,6 +60,7 @@
       "retryMax": 40,
       "browserFallback": true,
       "browserDirect": true,
+      "browserPageGapMs": 1500,
       "dailyMax": 120
     },
     "wealth": {
@@ -69,7 +71,7 @@
       "dailyMax": 40
     }
   },
-  "browser": { "dailySecondsBudget": 560 },
+  "browser": { "dailySecondsBudget": 560, "pageTimeoutMs": 20000, "extraHosts": ["ajax.googleapis.com", "cdnjs.cloudflare.com", "cdn.jsdelivr.net", "unpkg.com"] },
   "probe": { "retryDays": [1, 2, 3, 5, 7, 10, 14, 21, 30], "maxLeases": 12, "gapMax": 400, "keepDays": 60, "maxJump": 500 },
   "backfill": {
     "enabled": true,
