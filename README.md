@@ -4,6 +4,7 @@
 
 - 架構與給 AI 的接手說明：[AGENTS.md](AGENTS.md)
 - 免費額度評估、被擋風險、後台評估、安全設計：[docs/評估與待驗證.md](docs/評估與待驗證.md)
+- 版本紀錄：[CHANGELOG.md](CHANGELOG.md)（改 `package.json` 版本號並合併到 main，會自動建立標籤與 Release）
 
 ## 第一次部署（Cloudflare 後台操作，約 15 分鐘）
 

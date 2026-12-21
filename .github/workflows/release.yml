@@ -1,0 +1,32 @@
+name: 建立版本
+# main 上的 package.json 版本號改變時，自動建立 v版本號 標籤與 GitHub Release。
+# 標籤已存在就略過；也可在 Actions 頁手動執行。
+on:
+  push:
+    branches: [main]
+    paths: [package.json]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: 建立標籤與 Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          TAG="v${VERSION}"
+          if gh release view "$TAG" >/dev/null 2>&1 || git ls-remote --exit-code --tags origin "refs/tags/${TAG}" >/dev/null; then
+            echo "${TAG} 已存在，略過"
+            exit 0
+          fi
+          awk -v v="$VERSION" '
+            $0 ~ "^## " v "([（ (]|$)" {on=1; next}
+            on && /^## / {exit}
+            on {print}
+          ' CHANGELOG.md > notes.md
+          [ -s notes.md ] || echo "見 CHANGELOG.md" > notes.md
+          gh release create "$TAG" --target "$GITHUB_SHA" --title "${TAG}（$(date -u +%F)）" --notes-file notes.md
