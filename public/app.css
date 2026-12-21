@@ -96,6 +96,8 @@ a.btn { text-decoration: none; }
 .tag.editorial { border-color: var(--c-editorial); background: var(--c-editorial-tint); color: var(--c-editorial); }
 .tag.bad { border-color: var(--c-danger); background: var(--c-danger-tint); color: var(--c-danger); }
 .tag.good { border-color: var(--c-ok); background: var(--c-ok-tint); color: var(--c-ok); }
+.tag.accent { border-color: var(--c-accent); background: var(--c-accent-tint); color: var(--c-accent); }
+.tag.plain { border-color: var(--c-line-strong); background: transparent; color: var(--c-ink); }
 
 /* 篩選列 */
 .filters { display: flex; flex-wrap: wrap; gap: var(--sp-2); align-items: center; margin-bottom: var(--sp-3); }
@@ -207,6 +209,7 @@ ul.campaigns ul.plain { padding-left: var(--sp-3); }
 .grid { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: var(--sp-4); margin-bottom: var(--sp-4); }
 .span-4 { grid-column: span 4; }
 .span-8 { grid-column: span 8; }
+.span-12 { grid-column: 1 / -1; }
 .grid > div { display: flex; min-width: 0; }
 .grid > div > .card { flex: 1; }
 .card { background: var(--c-surface); border-top: 2px solid var(--c-ink); padding: var(--sp-4); margin-bottom: var(--sp-4); min-width: 0; }
@@ -262,7 +265,7 @@ ul.campaigns ul.plain { padding-left: var(--sp-3); }
 .barlist li { display: grid; grid-template-columns: minmax(0, 11em) minmax(0, 1fr) 3em; align-items: center; gap: var(--sp-3); padding: 6px 0; border-bottom: 1px solid var(--c-line); }
 .barlist li:last-child { border-bottom: 0; }
 .barlist li:hover { background: var(--c-bg); }
-.barlist .name { color: var(--c-ink); min-width: 0; }
+.barlist .name { color: var(--c-ink); min-width: 0; overflow-wrap: anywhere; }
 .barlist .name .tag { margin-left: var(--sp-1); }
 .barlist .name .label { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .barlist .track { display: flex; gap: 2px; height: 12px; }
@@ -408,6 +411,7 @@ ul.campaigns ul.plain { padding-left: var(--sp-3); }
 /* 小標籤 */
 .chip { display: inline-block; padding: 0 var(--sp-2); border-radius: var(--r-2); background: var(--c-editorial-tint); color: var(--c-text); font-size: var(--text-label); line-height: 22px; white-space: nowrap; }
 .chip.good { background: var(--c-ok-tint); color: var(--c-ok); }
+.chip.accent { background: var(--c-accent-tint); color: var(--c-accent); }
 .filters.end { justify-content: flex-end; margin: var(--sp-2) 0 0; }
 .table td.title .why a { color: var(--c-muted); }
 

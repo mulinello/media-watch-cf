@@ -114,9 +114,9 @@ async function draw(root) {
         ],
         'title'
       ),
-      td('分級', el('span', { class: `tag ${c.tier === 'key' ? 'good' : c.tier === 'prospect' ? 'exec' : 'editorial'}` }, TIER[c.tier] || c.tier)),
-      td('近 90 天競媒廣編', c.ads90 ? el('span', { class: 'num' }, `${c.ads90} 篇`) : null),
-      td('提案', c.proposals ? el('span', { class: 'num' }, `${c.openProposals}／${c.proposals}`) : null),
+      td('分級', el('span', { class: `tag ${c.tier === 'key' ? 'accent' : c.tier === 'prospect' ? 'plain' : 'editorial'}` }, TIER[c.tier] || c.tier)),
+      td('近 90 天競媒廣編', c.ads90 ? el('span', { class: 'num' }, `${c.ads90} 篇`) : el('span', { class: 'label' }, '0')),
+      td('提案', c.proposals ? el('span', { class: 'num' }, `${c.openProposals}／${c.proposals}`) : el('span', { class: 'label' }, '0')),
       ...users.map((u) => cell(c, u, refresh)),
       td('指派', addSelect(c, refresh), 'm-only')
     );
@@ -251,7 +251,7 @@ function mine(d) {
       td('客戶', [el('a', { href: `#clients/${encodeURIComponent(c.name)}` }, c.name), el('span', { class: 'why' }, c.industry || '未分產業')], 'title'),
       td('我的角色', ROLE[my?.role] || ''),
       td('分級', TIER[c.tier] || c.tier),
-      td('近 90 天競媒廣編', c.ads90 ? el('span', { class: 'num' }, `${c.ads90} 篇`) : null),
+      td('近 90 天競媒廣編', c.ads90 ? el('span', { class: 'num' }, `${c.ads90} 篇`) : el('span', { class: 'label' }, '0')),
       td('最近一篇', c.lastAd ? el('span', { class: 'num' }, String(c.lastAd).slice(0, 10)) : null),
       td('我的提案', c.proposals ? el('span', { class: 'num' }, `${c.openProposals}／${c.proposals}`) : null),
       td('指派時間', my?.at ? el('span', { class: 'num' }, twTime(my.at)) : null)

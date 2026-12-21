@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import RADAR from '../config/radar.json' with { type: 'json' };
-import { normDate, parseFeed, parseList, parseDetail, canonical, BAD_DATE } from '../src/radar/parse.js';
+import { normDate, parseFeed, parseList, parseDetail, canonical, cleanTitle, BAD_DATE } from '../src/radar/parse.js';
 import { matchClients, industryOf, typeOf, importanceOf, relevant } from '../src/radar/match.js';
 import { parseAiOutput, fallbackSummary, buildPrompt, plausibleDate } from '../src/radar/ai.js';
 import { buildItem, articleHosts } from '../src/radar/pipeline.js';
@@ -359,4 +359,13 @@ test('健康檢查：轉址被白名單擋下會列出原網址與目標', async
   const day = '2026-12-18';
   const issues = healthIssues([{ source: 'm', day, stage: 'fetch', at: new Date().toISOString(), stats: { items: 1, redirectBlocked: rt.stats.redirectBlocked } }], { sources: { m: { name: '某媒體', enabled: true } } }, [], { day });
   assert.ok(issues.some((x) => x.includes('cdn.other.example')));
+});
+
+test('cleanTitle：只有網站名的標題回空字串，交給列表頁標題', () => {
+  assert.equal(cleanTitle(' - E.SUN FHC'), '');
+  assert.equal(cleanTitle('玉山金控公布 11 月自結獲利 - E.SUN FHC'), '玉山金控公布 11 月自結獲利');
+  assert.equal(cleanTitle('國泰金控舉辦年度永續論壇｜國泰金控', '國泰金控'), '國泰金控舉辦年度永續論壇');
+  assert.equal(cleanTitle('某公司宣布 A - B 合作案啟動'), '某公司宣布 A - B 合作案啟動');
+  const d = parseDetail('<html><head><meta property="og:title" content=" - E.SUN FHC"><title>玉山金控發布年度永續報告書 - E.SUN FHC</title></head><body><p>內文</p></body></html>');
+  assert.equal(d.title, '玉山金控發布年度永續報告書');
 });

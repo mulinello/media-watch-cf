@@ -6,7 +6,7 @@ import { RadarDB } from './db.js';
 import { politeFetch } from '../net/http.js';
 import { idOf } from '../core/classify.js';
 import { deepMerge, today } from '../pipeline.js';
-import { parseFeed, parseList, parseDetail, canonical, BAD_DATE } from './parse.js';
+import { parseFeed, parseList, parseDetail, canonical, cleanTitle, BAD_DATE } from './parse.js';
 import { matchClients, industryOf, typeOf, importanceOf, relevant, verdictOf } from './match.js';
 import { summarize, fallbackSummary } from './ai.js';
 
@@ -213,7 +213,7 @@ const tombstone = (src, item, id, status, reason) => ({
 /** 規則判定＋摘要，回傳要寫入的一列；與來源無關則回 null */
 export async function buildItem(rt, src, item, d, fetchStatus = 'ok', { aiTries = 0, beforeAi } = {}) {
   const cfg = rt.cfg;
-  const title = (d.title && d.title.length >= 6 ? d.title : item.title || d.title || '').trim();
+  const title = cleanTitle(d.title, src.name) || cleanTitle(item.title, src.name);
   if (!title) return null;
   const text = `${title} ${d.description || ''} ${d.text || item.summary || ''}`;
   if (!relevant(text, src, cfg)) {
