@@ -177,7 +177,7 @@ test('D1：重判內容沒變不重寫索引；人工更正後重判沿用並可
   assert.equal((await find(db, 'corrected=1', '')).total, 1);
   assert.equal((await find(db, '', '國泰金控')).total, 1, '人工廣告主寫進索引');
   const ledger = d1.db.prepare('SELECT advertiser FROM ledger WHERE article_id = ?').all(id);
-  assert.deepEqual(ledger.map((x) => x.advertiser), ['國泰金控']);
+  assert.deepEqual(ledger.map((x) => x.advertiser), ['國泰'], '人工寫的「國泰金控」與規則一樣歸到客戶國泰');
 });
 
 test('D1：一般報導 45 天後刪除，廣編長期保留，索引同步刪除', async () => {

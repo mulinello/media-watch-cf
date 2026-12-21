@@ -1,6 +1,6 @@
 // 人工更正：業務或主管把誤判改正、補上廣告主。純函式，Workers 與測試共用。
 // 更正存在 D1 overrides 表，judge() 每次判定都先跑規則、再套更正，所以每日掃描與全庫重判都會沿用。
-import { canonical } from './advertisers.js';
+import { canonical, resolveAdvertiser } from './advertisers.js';
 
 export const VERDICT_LABEL = { sponsored: '確定廣編', exec: '高層專訪', suspect: '疑似廣編', editorial: '一般報導' };
 const LEDGER_VERDICTS = new Set(['sponsored', 'exec']);
@@ -29,8 +29,17 @@ export function applyOverride(c, ov) {
   return { ...c, verdict: ov.verdict, score: ov.verdict === 'editorial' ? 0 : 100, reasons: [...head, ...rules], pendingAuthor: null, manual: true };
 }
 
-/** 人工指定的廣告主 → 帳本列。只有確定廣編、高層專訪進帳本 */
-export function overrideAdvertisers(row, ov, idx) {
+/**
+ * 人工指定的廣告主 → 帳本列。只有確定廣編、高層專訪進帳本。
+ * 有 ctx 時套同一份別名表與客戶名單（「北科大」記成「國立臺北科技大學」）；人工寫的名稱即使像人名也照記
+ */
+export function overrideAdvertisers(row, ov, idx, ctx = null) {
   if (!ov?.advertiser || !LEDGER_VERDICTS.has(row.verdict)) return null;
-  return splitAdvertisers(ov.advertiser).map((name) => ({ advertiser: name, isClient: idx.has(name), industry: idx.get(name) || (row.industries || [])[0] || null }));
+  const topic = (row.industries || [])[0] || null;
+  const out = new Map();
+  for (const name of splitAdvertisers(ov.advertiser)) {
+    const r = (ctx && resolveAdvertiser(name, ctx, idx)) || { advertiser: name, isClient: idx.has(name), industry: idx.get(name) || null };
+    if (!out.has(r.advertiser)) out.set(r.advertiser, { ...r, industry: r.industry || topic });
+  }
+  return [...out.values()];
 }

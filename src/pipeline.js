@@ -176,7 +176,7 @@ export function judge(rt, item) {
   const c = applyOverride(classify(item, rt.ctx), ov);
   const out = { ...item, ...c, manual: !!c.manual, kept: shouldKeep(c, rt.settings) };
   rt.idx ||= clientIndex(rt.ctx.clients);
-  out.advertisers = overrideAdvertisers(out, ov, rt.idx) || advertisersOf(out, rt.ctx, rt.idx);
+  out.advertisers = overrideAdvertisers(out, ov, rt.idx, rt.ctx) || advertisersOf(out, rt.ctx, rt.idx);
   // 品牌專輯歷年存檔不算統計期間的廣編（人工更正過的照人工）
   out.archive = !ov && isZoneArchive(out, rt.settings?.sources?.[out.source]?.campaignBaseline);
   if (out.archive) out.advertisers = [];
