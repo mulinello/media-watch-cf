@@ -3,6 +3,8 @@
 import { makeRuntime, reclassifyAuthor, today } from './pipeline.js';
 import { campaignsByAdvertiser } from './core/campaigns.js';
 import { summarizeAdvertisers } from './core/advertisers.js';
+import { RadarDB } from './radar/db.js';
+import { buildDigest, sendDigest } from './notify.js';
 
 const LABEL = { sponsored: '確定廣編', exec: '高層專訪', suspect: '疑似廣編', editorial: '一般報導' };
 
@@ -26,9 +28,48 @@ export async function finalize(env) {
   let line = 'skipped';
   // 有新發現或系統異常才推；兩者都沒有就不打擾
   if (settings.notify?.line && env.LINE_CHANNEL_TOKEN && env.LINE_USER_ID && (fresh.length || issues.length)) line = await pushLine(env, text);
+  // Slack 與 Email 摘要：沒設定 Secret 的管道自動略過；沒有新廣編、客戶新聞與警示就不寄
+  let digest = { slack: 'skipped', email: 'skipped' };
+  try {
+    const d = await digestFor(env, db, settings, fresh, issues);
+    if (d.hasContent || settings.notify?.alwaysSend) digest = await sendDigest(env, d, settings);
+  } catch (e) {
+    digest = { error: String(e?.message || e).slice(0, 120) };
+  }
   await db.setState('report:last', { at: new Date().toISOString(), text, count: fresh.length });
-  await db.logRun(today(), '*', 'finalize', { autoJournalist: auto.length, pruned, fresh: fresh.length, line }, []);
-  return { auto, pruned, fresh: fresh.length, line };
+  await db.logRun(today(), '*', 'finalize', { autoJournalist: auto.length, pruned, fresh: fresh.length, line, ...prefix(digest) }, []);
+  return { auto, pruned, fresh: fresh.length, line, digest };
+}
+
+const prefix = (o) => Object.fromEntries(Object.entries(o).map(([k, v]) => [`notify_${k}`, v]));
+
+/** 組今天的摘要：新廣編與廣告主、近一天重點客戶新聞、健康警示 */
+export async function digestFor(env, db, settings, fresh, issues) {
+  const shown = fresh.filter((h) => h.verdict === 'sponsored' || h.verdict === 'exec');
+  const advertisers = shown.length ? await db.advertisersOf(shown.map((h) => h.id)) : {};
+  let radar = [];
+  try {
+    radar = (await new RadarDB(env.DB).list({ days: 1, client: '__any', limit: 30 })).items;
+  } catch {
+    radar = []; // 產業雷達表不存在（舊資料庫）時只送廣編
+  }
+  return buildDigest({ day: today(), fresh, advertisers, radar, issues, settings });
+}
+
+/** 管理員手動測試：用近 24 小時的資料各寄一次，標題標明測試；回傳各管道是否已設定與結果（不回傳任何金鑰） */
+export async function testDigest(env) {
+  const rt = await makeRuntime(env);
+  const { db, settings } = rt;
+  const fresh = await db.newSince(new Date(Date.now() - 86400e3).toISOString());
+  const issues = healthIssues(await db.runs(4), settings, await blockedToday(db, settings));
+  const d = await digestFor(env, db, settings, fresh, issues);
+  d.test = true;
+  d.subject = `測試｜${d.subject}`;
+  d.headline = `這是測試訊息。${d.headline}`;
+  return {
+    configured: { slack: !!env.SLACK_WEBHOOK_URL, email: !!(env.RESEND_API_KEY && env.NOTIFY_EMAIL_TO) },
+    result: await sendDigest(env, d, settings),
+  };
 }
 
 async function blockedToday(db, settings) {

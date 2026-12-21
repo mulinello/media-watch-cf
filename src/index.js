@@ -6,7 +6,7 @@ import { summarizeAdvertisers } from './core/advertisers.js';
 import { summarizeStats, parseRange, statsCsv } from './core/stats.js';
 import { campaignsByAdvertiser } from './core/campaigns.js';
 import { buildDashboard, dashRange, timelineCampaigns } from './core/dashboard.js';
-import { finalize, summary, overview } from './report.js';
+import { finalize, summary, overview, testDigest } from './report.js';
 import SETTINGS from '../config/settings.json' with { type: 'json' };
 import { validateClients, clean, cleanDay, cleanUrl, cleanText, cleanEmail, oneOf } from './validate.js';
 import { csvCell } from './core/csv.js';
@@ -428,7 +428,7 @@ async function api(req, env, url, a) {
   const team = await teamApi(req, env, url, a, db);
   if (team) return team;
   // 以下為改版前的端點；會改到全隊資料的操作要編輯或管理者權限
-  const ADMIN_ONLY = ['/api/clients', '/api/reclassify', '/api/scan', '/api/finalize', '/api/backfill'];
+  const ADMIN_ONLY = ['/api/clients', '/api/reclassify', '/api/scan', '/api/finalize', '/api/backfill', '/api/notify/test'];
   if (m === 'POST' && ADMIN_ONLY.includes(p) && !can(a, 'admin')) return forbid('admin');
   if (m === 'POST' && p === '/api/author' && !can(a, 'sales')) return forbid('sales');
   if (p === '/api/export' && m === 'GET') await db.audit(a.user, 'export.saved', null, { format: url.searchParams.get('format') || 'text' });
@@ -546,6 +546,16 @@ async function api(req, env, url, a) {
     const sources = Array.isArray(b.sources) ? b.sources.filter((s) => BACKFILL_SOURCES.includes(s)) : BACKFILL_SOURCES;
     await db.audit(a.user, 'backfill', null, { action, sources, force: b.force === true });
     return json({ ok: true, status: await controlBackfill(env, action, sources, { force: b.force === true }) });
+  }
+  // 通知測試（管理員）：Slack 與 Email 各送一次測試摘要；10 分鐘最多一次
+  if (p === '/api/notify/test' && m === 'POST') {
+    await readJson(req);
+    const last = (await db.getState('notify-test'))?.at || 0;
+    if (Date.now() - last < 600e3) return json({ error: '10 分鐘內已測試過' }, 429);
+    await db.setState('notify-test', { at: Date.now() });
+    const out = await testDigest(env);
+    await db.audit(a.user, 'notify.test', null, out.result);
+    return json(out);
   }
   if (p === '/api/finalize' && m === 'POST') {
     await readJson(req);
