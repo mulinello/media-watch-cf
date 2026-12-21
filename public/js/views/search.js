@@ -4,6 +4,7 @@
 import { el, td, table, tag, safeUrl, fmtDate, icon, empty, LABEL } from '../dom.js';
 import { api } from '../api.js';
 import { barList } from '../charts.js';
+import { period } from '../period.js';
 import { enableDrag, toast } from './search-drag.js';
 
 const DEFAULT_VERDICTS = ['sponsored', 'exec', 'suspect'];
@@ -39,6 +40,10 @@ function loadCss() {
   document.head.append(el('link', { rel: 'stylesheet', href: '/search.css', 'data-search-css': '1' }));
 }
 
+function globalRange() {
+  const p = period();
+  return RANGES.some(([v]) => v === p.key) ? { range: p.key, from: '', to: '' } : { range: 'custom', from: p.from, to: p.to };
+}
 function readState(param) {
   // #search/台電（客戶頁的「搜尋競媒」）：不是 key=value 時整段當關鍵字
   if (param && !param.includes('=')) {
@@ -60,9 +65,8 @@ function readState(param) {
     advertiser: sp.get('advertiser') || '',
     client: sp.get('client') || '',
     author: sp.get('author') || '',
-    range: sp.has('range') ? sp.get('range') : sp.get('from') ? 'custom' : '90',
-    from: sp.get('from') || '',
-    to: sp.get('to') || '',
+    // 網址沒帶期間時用頂欄的全站期間
+    ...(sp.has('range') || sp.get('from') ? { range: sp.has('range') ? sp.get('range') : 'custom', from: sp.get('from') || '', to: sp.get('to') || '' } : globalRange()),
     corrected: sp.get('corrected') === '1',
     archive: sp.get('archive') === '1',
     sort: sp.get('sort') === 'score' ? 'score' : 'date',

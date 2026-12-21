@@ -7,8 +7,8 @@ import { actionLabel, COLUMNS, twTime } from './usage-labels.js';
 import { fold } from './fold.js';
 import { kpi, kpis, card } from './viz.js';
 import { barList, legend, sparkline } from '../charts.js';
+import { period, periodQuery, setPeriod } from '../period.js';
 
-let days = 30;
 
 export default async function usage() {
   const root = el('div');
@@ -17,12 +17,14 @@ export default async function usage() {
 }
 
 async function draw(root) {
-  const u = await api(`/api/usage?days=${days}`);
+  const per = period();
+  const pq = periodQuery([7, 30, 90]);
+  const u = await api(`/api/usage?${pq}`);
   const sum = (p, acts) => acts.reduce((n, a) => n + (p.actions[a] || 0), 0);
   const seg = el(
     'div',
     { class: 'seg', role: 'group', 'aria-label': '期間' },
-    ...[7, 30, 90].map((n) => el('button', { type: 'button', 'aria-pressed': String(n === days), onclick: () => ((days = n), draw(root)) }, `近 ${n} 天`))
+    ...[7, 30, 90].map((n) => el('button', { type: 'button', 'aria-pressed': String(String(n) === per.key), onclick: () => setPeriod({ key: String(n) }) }, `近 ${n} 天`))
   );
   const active = u.people.filter((p) => p.last);
   const logBox = el('div');
@@ -76,7 +78,7 @@ async function draw(root) {
 
   async function showLog(email = '', who = '全部同仁', changesOnly = false) {
     logBox.replaceChildren(el('div', { class: 'progress' }));
-    const qs = new URLSearchParams({ days: String(days) });
+    const qs = new URLSearchParams(pq);
     if (email) qs.set('user', email);
     if (changesOnly) qs.set('changes', '1');
     const log = await api(`/api/audit?${qs}`);
@@ -84,7 +86,7 @@ async function draw(root) {
     const people = el('select', { class: 'field', 'aria-label': '同仁', onchange: (e) => loadLog(e.target.value, e.target.selectedOptions[0].textContent, changesOnly) }, el('option', { value: '' }, '全部同仁'), ...u.people.map((p) => el('option', { value: p.email, selected: p.email === email ? true : null }, p.name || p.email)));
     const csv = el('a', { class: 'btn', href: `/api/audit.csv?${qs}`, download: '' }, icon('download'), '匯出 CSV');
     logBox.replaceChildren(
-      el('p', { class: 'label' }, `${who} · 近 ${days} 天 · 最多 500 筆 · 不含筆記內容`),
+      el('p', { class: 'label' }, `${who} · ${per.label}（${per.from}–${per.to}）· 最多 500 筆 · 不含筆記內容`),
       el('div', { class: 'filters' }, people, only, el('span', { class: 'spacer' }), csv),
       log.length
         ? table(
@@ -112,7 +114,7 @@ async function draw(root) {
   const view = el(
     'div',
     {},
-    el('div', { class: 'filters' }, seg, el('span', { class: 'spacer' }), el('span', { class: 'label' }, `範圍：${u.scope}`)),
+    el('div', { class: 'filters' }, seg, el('span', { class: 'label' }, `${per.from.replace(/-/g, '/')}–${per.to.replace(/-/g, '/')}`), el('span', { class: 'spacer' }), el('span', { class: 'label' }, `範圍：${u.scope}`)),
     top,
     el('div', { class: 'grid' }, el('div', { class: 'span-8' }, card('誰在用、用在哪裡', perPerson)), el('div', { class: 'span-4' }, card('熱門搜尋字', terms))),
     rows.length ? fold('每人明細表', table(['同仁', '使用天數', '最後使用', ...COLUMNS.map((c) => c[0])], rows, 'tight')) : null,

@@ -4,6 +4,7 @@
 import { el, td, table, safeUrl, fmtDate, empty, icon } from '../dom.js';
 import { api } from '../api.js';
 import { barList, sparkline, countUp, reducedMotion } from '../charts.js';
+import { period, periodQuery, setPeriod } from '../period.js';
 
 // 動態：Web Animations API，不需另寫 CSS；使用者關閉動態效果時略過
 const motion = (node, frames, o) => (reducedMotion() || !node.animate ? null : node.animate(frames, { duration: 220, easing: 'cubic-bezier(.2,.7,.3,1)', fill: 'backwards', ...o }));
@@ -46,7 +47,6 @@ export default async function radar(ctx = {}) {
   const init = new URLSearchParams(ctx.param || '');
   const f = {
     industry: init.get('industry') || '',
-    days: DAYS.includes(Number(init.get('days'))) ? Number(init.get('days')) : 30,
     client: init.get('client') || '',
     importance: init.get('importance') || '',
     type: init.get('type') || '',
@@ -59,12 +59,9 @@ export default async function radar(ctx = {}) {
   fInd.addEventListener('input', () => ((f.industry = fInd.value), load()));
 
   const dayBtns = DAYS.map((d) => {
-    const b = el('button', { type: 'button', 'aria-pressed': String(f.days === d) }, `近 ${d} 天`);
-    b.addEventListener('click', () => {
-      f.days = d;
-      for (const o of dayBar.children) o.setAttribute('aria-pressed', String(o === b));
-      load();
-    });
+    // 期間與頂欄同步：改這裡等於改全站期間，頁面會依新期間重畫
+    const b = el('button', { type: 'button', 'aria-pressed': String(String(d) === period().key) }, `近 ${d} 天`);
+    b.addEventListener('click', () => setPeriod({ key: String(d) }));
     return b;
   });
   const dayBar = el('div', { class: 'seg', role: 'group', 'aria-label': '期間' }, ...dayBtns);
@@ -124,7 +121,7 @@ export default async function radar(ctx = {}) {
 
   let data = { items: [], total: 0 };
   const draw = () => {
-    count.textContent = `${data.total} 則`;
+    count.textContent = `${period().label} · ${data.total} 則`;
     if (!data.items.length) {
       holder.replaceChildren(empty('沒有符合條件的情報', meta.lastRun ? '放寬產業、期間或清除搜尋字。' : '產業雷達還沒有執行過。每日 08:30 自動蒐集，或按「立即蒐集」。'));
       return;
@@ -179,9 +176,10 @@ export default async function radar(ctx = {}) {
 
   // append：「再顯示」用 offset 接著往下讀，不受單次 300 則上限影響
   async function load(append = false) {
-    const qs = new URLSearchParams(Object.entries({ ...f, days: String(f.days) }).filter(([, v]) => v));
-    // 篩選條件寫回網址，不觸發重新整理
+    const qs = new URLSearchParams(Object.entries(f).filter(([, v]) => v));
+    // 篩選條件寫回網址，不觸發重新整理；期間由頂欄決定，不寫進網址
     if (/^#market\/industry/.test(location.hash)) history.replaceState(null, '', `#market/industry${qs.toString() ? `/${qs}` : ''}`);
+    const pq = periodQuery([...DAYS, 180]);
     if (append && (loading || qs.toString() !== dataQs)) append = false; // 篩選已變，改從頭載入
     const my = ++seq;
     const offset = append ? data.items.length : 0;
@@ -189,7 +187,7 @@ export default async function radar(ctx = {}) {
     holder.querySelectorAll('button.more').forEach((b) => (b.disabled = true));
     count.textContent = '載入中';
     try {
-      const r = await api(`/api/radar/items?${qs}&limit=${PAGE}&offset=${offset}`);
+      const r = await api(`/api/radar/items?${qs}${qs.toString() ? '&' : ''}${pq}&limit=${PAGE}&offset=${offset}`);
       if (my !== seq) return;
       loading = false;
       data = append ? { ...r, items: [...data.items, ...r.items] } : r;

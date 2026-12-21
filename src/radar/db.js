@@ -92,10 +92,14 @@ export class RadarDB {
   }
 
   /** 篩選查詢：days、industry、client、importance、type、q（標題、Topic、事實、客戶） */
-  async list({ days = 30, industry, client, clientsAny = [], importance, type, source, q, limit = 200, offset = 0 } = {}) {
-    const since = new Date(Date.now() + 8 * 3600e3 - days * 86400e3).toISOString().slice(0, 10);
+  async list({ days = 30, from = null, to = null, industry, client, clientsAny = [], importance, type, source, q, limit = 200, offset = 0 } = {}) {
+    const since = from || new Date(Date.now() + 8 * 3600e3 - days * 86400e3).toISOString().slice(0, 10);
     const where = ["fetch_status NOT IN ('skip', 'recheck')", 'COALESCE(date, substr(first_seen, 1, 10)) >= ?'];
     const args = [since];
+    if (to) {
+      where.push('COALESCE(date, substr(first_seen, 1, 10)) <= ?');
+      args.push(to);
+    }
     const add = (cond, ...vals) => {
       where.push(cond);
       args.push(...vals);

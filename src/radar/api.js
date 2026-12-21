@@ -3,6 +3,7 @@ import { RadarDB } from './db.js';
 import { DB } from '../db.js';
 import { radarConfig, startRadar } from './pipeline.js';
 import { clean } from '../validate.js';
+import { parseRange } from '../core/stats.js';
 
 const pick = (v, list) => (list.includes(v) ? v : '');
 // 「立即蒐集」：AI 額度全站共用，只給系統管理員、總經理、副總經理。
@@ -26,6 +27,9 @@ export async function radarApi(req, env, url, { json, readJson, user }) {
   if (p === '/api/radar/items' && m === 'GET') {
     const cfg = await radarConfig(db);
     const days = [7, 30, 90, 180].includes(Number(sp.get('days'))) ? Number(sp.get('days')) : 30;
+    // 頂欄期間選擇器帶 from／to 時改用起訖
+    const span = sp.has('from') ? parseRange(sp.get('from'), sp.get('to')) : null;
+    if (span?.error) return json({ error: span.error }, 400);
     const client = sp.get('client') === '__any' ? '__any' : pick(sp.get('client') || '', cfg.clients.map((c) => c.name));
     const limit = intIn(sp.get('limit'), 100, 1, 300);
     const offset = intIn(sp.get('offset'), 0, 0, 10000);
@@ -37,6 +41,8 @@ export async function radarApi(req, env, url, { json, readJson, user }) {
     if (clientsRaw && !clientsAny.length) return json({ days, total: 0, items: [] });
     const res = await rdb.list({
       days,
+      from: span?.from || null,
+      to: span?.to || null,
       industry: pick(sp.get('industry') || '', [...Object.keys(cfg.industries), '']),
       client,
       clientsAny,
@@ -47,7 +53,7 @@ export async function radarApi(req, env, url, { json, readJson, user }) {
       limit,
       offset,
     });
-    return json({ days, ...res });
+    return json({ days, from: span?.from || null, to: span?.to || null, ...res });
   }
   if (p === '/api/radar/item' && m === 'GET') {
     const it = await rdb.get(clean(sp.get('id'), 400));

@@ -16,6 +16,14 @@ export function dashRange(days, now = Date.now()) {
   return { from, to, prevFrom, prevTo, days };
 }
 
+/** 指定起訖（台北日期，已驗證）的期間；前一期取等長的前一段 */
+export function rangeBetween(from, to) {
+  const f = Date.parse(`${from}T00:00:00Z`);
+  const days = Math.round((Date.parse(`${to}T00:00:00Z`) - f) / DAY) + 1;
+  const iso = (t) => new Date(t).toISOString().slice(0, 10);
+  return { from, to, prevFrom: iso(f - days * DAY), prevTo: iso(f - DAY), days };
+}
+
 /** 長期間用週為單位，柱子才不會細到看不見 */
 export const bucketOf = (days) => (days > 60 ? 'week' : 'day');
 
