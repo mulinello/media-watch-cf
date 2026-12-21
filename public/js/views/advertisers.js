@@ -1,7 +1,7 @@
 // 廣告主帳本：把確定廣編與高層專訪按企業歸戶，標出新進、換媒體、停投與名單外企業。
 // 帳本永久保存，不受文章 45 天刪除影響。名單外企業可在這裡直接加入客戶名單。
 // 檔期：同一家相隔不超過 3 週的廣編串成一檔，展開時依檔期列出走期、媒體組合與主題。
-import { el, td, table, safeUrl, fmtDate, empty, tag } from '../dom.js';
+import { el, td, table, safeUrl, fmtDate, empty, tag, icon } from '../dom.js';
 import { api } from '../api.js';
 
 const FLAG = {
@@ -38,7 +38,12 @@ export default async function advertisers({ go }) {
   const latest = (a) => {
     const c = campOf.get(a.name)?.[0];
     if (!c) return el('span', { class: 'label' }, '—');
-    return [c.active ? runTag() : null, c.active ? ' ' : null, el('span', {}, c.theme || '主題不詳'), el('span', { class: 'why' }, `${range(c)}・${c.n} 篇・${Object.keys(c.bySource).length} 家媒體`)];
+    // 檔期標題連到最新一篇原文，另開新分頁；一檔多篇時其餘按「檔期」展開
+    const theme = c.theme || '主題不詳';
+    const head = c.url
+      ? el('a', { href: safeUrl(c.url), target: '_blank', rel: 'noopener noreferrer', title: c.n > 1 ? '另開新頁看最新一篇原文；其他篇按「檔期」展開' : '另開新頁看原文' }, theme, ' ', icon('external'))
+      : el('span', {}, theme);
+    return [c.active ? runTag() : null, c.active ? ' ' : null, head, el('span', { class: 'why' }, `${range(c)}・${c.n} 篇・${Object.keys(c.bySource).length} 家媒體`)];
   };
 
   // 展開內容：每一檔一個區塊，標題列是走期、主題、媒體組合，底下是文章
@@ -63,16 +68,20 @@ export default async function advertisers({ go }) {
 
   // 名單外企業：選產業後加入客戶名單；存檔後伺服器會自動重判全庫
   const addForm = (a, row) => {
-    const pick = el('select', { 'aria-label': `${a.name} 要加入的產業` }, ...clients.industries.map((ind, i) => el('option', { value: String(i) }, ind.name)));
+    // 產業不預設：沒選就不能加入，避免誤歸到第一個產業
+    const pick = el('select', { 'aria-label': `${a.name} 要加入的產業` }, el('option', { value: '', selected: true }, '選擇產業'), ...clients.industries.map((ind, i) => el('option', { value: String(i) }, ind.name)));
     const msg = el('span', { class: 'inline-msg', role: 'status' });
-    const btn = el('button', { type: 'button', class: 'btn' }, '加入客戶');
+    const btn = el('button', { type: 'button', class: 'btn', disabled: true }, '加入客戶');
+    pick.addEventListener('input', () => (btn.disabled = pick.value === ''));
     btn.addEventListener('click', async () => {
+      if (pick.value === '') return;
       btn.disabled = true;
       pick.disabled = true;
       const ind = clients.industries[Number(pick.value)];
       if (ind.clients.some((c) => c.name === a.name)) {
         msg.className = 'inline-msg error';
         msg.textContent = `「${a.name}」已在${ind.name}`;
+        pick.disabled = false;
         return;
       }
       ind.clients.push({ name: a.name, aliases: [] });

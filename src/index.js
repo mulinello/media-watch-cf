@@ -517,7 +517,9 @@ async function api(req, env, url, a) {
     const days = Math.min(Math.max(Number(url.searchParams.get('days')) || 365, 7), 730);
     const since = new Date(Date.now() + 8 * 3600e3 - days * 86400e3).toISOString().slice(0, 10);
     const list = campaignsByAdvertiser(await db.ledgerForCampaigns({ since }));
-    return json({ since, advertisers: list.map((a) => ({ ...a, campaigns: a.campaigns.map(({ articles: _a, ...c }) => c) })) });
+    // 摘要不帶整份文章，只帶最新一篇的連結，讓「最近檔期」可直接開原文
+    const newest = (arts = []) => arts.reduce((b, x) => (!b || String(x.day || '') > String(b.day || '') ? x : b), null);
+    return json({ since, advertisers: list.map((a) => ({ ...a, campaigns: a.campaigns.map(({ articles, ...c }) => ({ ...c, url: newest(articles)?.url || null })) })) });
   }
   // 總覽儀表板：近 days 天（7／30／90）的廣編量、趨勢、各家、廣告主與產業
   if (p === '/api/dashboard' && m === 'GET') {

@@ -33,6 +33,19 @@ svg.i { width: 16px; height: 16px; flex: none; }
 .logo-beam { stroke: var(--c-bright); stroke-width: 2; stroke-linecap: round; }
 .logo-hit { fill: var(--c-bright); }
 .logo-core { fill: var(--c-on-ink); }
+/* LOGO 動態：掃描線繞中心轉一圈 4 秒，掃過目標點時亮起；減少動態設定時停住 */
+.logo-scan { transform-box: view-box; transform-origin: 16px 16px; animation: logo-spin 4s linear infinite; }
+.logo-hit { animation: logo-blip 4s linear infinite; }
+@keyframes logo-spin { to { transform: rotate(360deg); } }
+@keyframes logo-blip { 0% { opacity: .85; } 50%, 92% { opacity: .2; } 94% { opacity: 1; } 100% { opacity: .85; } }
+@media (prefers-reduced-motion: reduce) { .logo-scan, .logo-hit { animation: none; } }
+/* 頂欄：在頁首時加高、LOGO 與品牌字放大，往下捲後縮回 56px（main.js 切換 .compact） */
+.topbar { transition: min-height .2s ease; }
+.topbar:not(.compact) { min-height: 72px; }
+.topbar:not(.compact) .brand { font-size: var(--text-title); }
+.topbar:not(.compact) .brand .logo { width: 36px; height: 36px; }
+.brand, .brand .logo { transition: font-size .2s ease, width .2s ease, height .2s ease; }
+@media (prefers-reduced-motion: reduce) { .topbar, .brand, .brand .logo { transition: none; } }
 .brand .day { font-weight: 400; color: var(--c-line-strong); margin-left: var(--sp-2); font-size: var(--text-label); }
 .nav { display: flex; gap: 2px; margin-left: var(--sp-4); }
 .nav button {
@@ -184,6 +197,8 @@ a.btn { text-decoration: none; }
 /* 窄桌機：導覽八項加大字級時放不下，先收起日期、縮導覽間距 */
 @media (max-width: 1439px) {
   .brand .day { display: none; }
+  .topbar:not(.compact) .brand { font-size: var(--text-lead); }
+  .topbar:not(.compact) .brand .logo { width: 32px; height: 32px; }
   .nav button { padding: var(--sp-2); }
 }
 
@@ -197,6 +212,8 @@ a.btn { text-decoration: none; }
   .nav button { padding: var(--sp-2) var(--sp-1); }
   .scale button { width: 28px; }
   .user { display: none; }
+  .topbar:not(.compact) .brand { font-size: var(--text-lead); }
+  .topbar:not(.compact) .brand .logo { width: 30px; height: 30px; }
   .period-label { max-width: 8em; }
   .todo li { grid-template-columns: 96px 1fr auto; }
 }
@@ -209,6 +226,10 @@ a.btn { text-decoration: none; }
 /* 手機：導覽收抽屜、表格改卡片，任何寬度都不出現橫向捲動 */
 @media (max-width: 767px) {
   .topbar { padding: 0 var(--sp-3); flex-wrap: wrap; }
+  /* 手機不加大：畫面有限，頂欄維持 56px */
+  .topbar:not(.compact) { min-height: 56px; }
+  .topbar:not(.compact) .brand { font-size: var(--text-body); }
+  .topbar:not(.compact) .brand .logo { width: 24px; height: 24px; }
   .icon-btn.menu-btn { display: inline-flex; color: var(--c-on-ink); }
   .table td.blank { display: none; }
   .nav { display: none; position: absolute; left: 0; right: 0; top: var(--topbar-h); flex-direction: column; background: var(--c-ink); margin: 0; padding: var(--sp-2) 0; border-top: 1px solid var(--c-text); }
@@ -236,6 +257,7 @@ ul.plain li { padding: var(--sp-1) 0; border-bottom: 1px solid var(--c-line); }
 ul.plain li:last-child { border-bottom: 0; }
 .table tr.detail td { background: var(--c-bg); }
 .table td.camp .why { display: block; font-size: var(--text-label); color: var(--c-muted); margin-top: 2px; }
+.table td.camp a .i { width: 12px; height: 12px; vertical-align: -1px; color: var(--c-muted); }
 ul.campaigns > li { padding: var(--sp-2) 0; }
 ul.campaigns .camp-head .why { display: block; font-size: var(--text-label); color: var(--c-muted); margin: 2px 0 var(--sp-1); }
 ul.campaigns ul.plain { padding-left: var(--sp-3); }
