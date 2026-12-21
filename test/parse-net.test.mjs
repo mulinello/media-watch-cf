@@ -153,3 +153,16 @@ test('選擇性續讀：已知記者讀到 </head> 就停，不認得的作者�
   assert.equal(rt.stats.bodyReads, 1);
   assert.deepEqual(parseArticle(unknown, 'bt', SIG).bodyMarks, ['本文為廣編']);
 });
+
+test('2026-12-21：今周刊廣編名冊作者，讀到「XX 提供」欄就停', async () => {
+  const { headThenBody } = await import('../src/sources/index.js');
+  const SIGNALS = (await import('../config/signals.json', { with: { type: 'json' } })).default;
+  const AUTHORS = (await import('../config/authors.json', { with: { type: 'json' } })).default;
+  const rt = { ctx: { signals: SIGNALS, clients: { industries: [] }, authors: AUTHORS }, settings: {}, stats: {} };
+  const head = '<head><meta name="author" content="整合傳播企劃製作"></head>';
+  const t = headThenBody(rt, 'bt')();
+  assert.equal(t.test(head, head), false, '過了 head 還要續讀');
+  const more = head + '<h1>x</h1><p class="context__info-item context__info-item--source">中信金控 提供</p>';
+  assert.equal(t.test(more, more), true);
+  assert.equal(rt.stats.bodyReads, undefined, '不占續讀配額');
+});

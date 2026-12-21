@@ -67,6 +67,14 @@ export async function handleDiscover(env, { source, day }) {
     rt.warn(`新網址 ${fresh.length} 篇超過每日上限 ${max}，只處理前 ${max} 篇`);
     fresh = fresh.slice(0, max);
   }
+  // 已收錄但還沒讀過出資者欄的廣編，排在新網址後面補讀（每日上限 sponsorBackfill）
+  const bfMax = rt.settings.sources[source].sponsorBackfill || 0;
+  if (bfMax) {
+    const since = new Date(Date.now() - rt.settings.windowDays * 86400e3).toISOString();
+    const back = (await rt.db.sponsorBackfill(source, since, bfMax)).filter((i) => !fresh.some((f) => f.url === i.url));
+    fresh = fresh.concat(back);
+    rt.stats.backfill = back.length;
+  }
   const size = src.chunkSize || rt.settings.chunkSize;
   const msgs = [];
   // 走 Browser Run 的來源要錯開送出：免費方案每 20 秒才能開一個新瀏覽器

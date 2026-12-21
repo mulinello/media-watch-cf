@@ -33,6 +33,7 @@
       "name": "今周刊",
       "enabled": true,
       "newsSitemap": "https://www.businesstoday.com.tw/news-sitemap.xml",
+      "sponsorBackfill": 40,
       "dailyMax": 300
     },
     "bw": {

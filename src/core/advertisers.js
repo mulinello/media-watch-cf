@@ -67,6 +67,13 @@ export function advertisersOf(row, ctx, idx = clientIndex(ctx.clients)) {
   } else {
     for (const c of prominentClients(row, ctx)) if (matched.has(c)) out.set(c, { advertiser: c, isClient: true, industry: idx.get(c) || null });
   }
+  // 今周刊「XX 提供」：媒體自己標的出資者，標題沒點名企業時用它
+  const sp = row.verdict === 'sponsored' ? sponsorOf(row.sponsor) : null;
+  if (sp && !out.size) {
+    const client = clientOfName(sp, ctx);
+    if (client) out.set(client, { advertiser: client, isClient: true, industry: idx.get(client) || null });
+    else out.set(sp, { advertiser: sp, isClient: false, industry: topic });
+  }
   if (row.author) {
     const ak = authorKind(row.author, ctx);
     // 只收作者欄明確是機構的；廣編名冊（媒體自家的整合傳播部）不是廣告主
@@ -79,6 +86,23 @@ export function advertisersOf(row, ctx, idx = clientIndex(ctx.clients)) {
   // 認不出廣告主的廣編也記一筆（advertiser 為空字串），統計各家廣編總數才不會漏；廣告主清單會略過它
   if (!out.size) out.set('', { advertiser: '', isClient: false, industry: topic });
   return [...out.values()];
+}
+
+const sponsorOf = (s) => {
+  const c = canonical(s || '');
+  return c && c !== '-' && c.length >= 2 ? c : null;
+};
+
+/** 名稱對應到客戶名單（名稱或別名出現在其中，例如「中信金控」→ 中信），取最長的命中 */
+function clientOfName(name, ctx) {
+  let best = null;
+  for (const ind of ctx.clients?.industries || []) {
+    for (const c of ind.clients) {
+      const hit = [c.name, ...(c.aliases || [])].filter((n) => n && termIn(name, n)).sort((a, b) => b.length - a.length)[0];
+      if (hit && (!best || hit.length > best.len)) best = { name: c.name, len: hit.length };
+    }
+  }
+  return best?.name || null;
 }
 
 export const monthOf = (row) => String(row.date || row.firstSeen || new Date().toISOString()).slice(0, 7);

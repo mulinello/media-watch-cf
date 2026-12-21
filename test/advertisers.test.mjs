@@ -92,3 +92,22 @@ test('客戶只在摘要順帶一提，不算廣告主', () => {
   const twice = { ...row, summary: '輝達生態系、輝達新創計畫' };
   assert.deepEqual(advertisersOf(twice, ctx).map((a) => a.advertiser), ['輝達']);
 });
+
+test('2026-12-21：今周刊「XX 提供」當廣告主，能對到客戶名單就歸客戶', async () => {
+  const { btSponsor } = await import('../src/core/parse.js');
+  const p = (s) => btSponsor(`<p class="context__info-item context__info-item--source">${s}</p>`);
+  assert.equal(p('2026台北金融科技展大會 提供'), '2026台北金融科技展大會');
+  assert.equal(p('勤業眾信聯合會計師事務所'), '勤業眾信聯合會計師事務所');
+  assert.equal(p('今周刊攝影組'), '-');
+  assert.equal(p('M&amp;G'), 'M&G');
+  assert.equal(btSponsor('<p>沒有這一欄</p>'), '-');
+  const row = (sponsor) => ({ verdict: 'sponsored', title: '刷新紀錄！連續三屆勇奪大滿貫', author: '整合傳播企劃製作', sponsor, clients: [], industries: [] });
+  assert.deepEqual(advertisersOf(row('中信金控'), ctx)[0], { advertiser: '中信', isClient: true, industry: advertisersOf(row('中信金控'), ctx)[0].industry });
+  assert.equal(advertisersOf(row('勤業眾信聯合會計師事務所'), ctx)[0].advertiser, '勤業眾信聯合會計師事務所');
+  assert.equal(advertisersOf(row('-'), ctx)[0].advertiser, '');
+  assert.equal(advertisersOf(row(null), ctx)[0].advertiser, '');
+});
+
+test('2026-12-21：風傳媒自家頻道不算機構作者', () => {
+  for (const a of ['下班經濟學', '財經中心', '金牛幫幫忙']) assert.equal(classify({ source: 'storm', url: 'https://www.storm.mg/article/1', title: '普通', author: a, authorProvided: true }, ctx).verdict, 'editorial', a);
+});

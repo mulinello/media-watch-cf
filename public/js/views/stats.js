@@ -50,6 +50,7 @@ export default async function stats() {
         {},
         td('媒體', el('strong', {}, names[s] || s), 'nowrap'),
         td('廣編', el('span', { class: 'num' }, String(b.sponsored)), 'nowrap'),
+        td('檔數', el('span', { class: 'num' }, String(b.campaigns ?? '')), 'nowrap'),
         td('高層專訪', el('span', { class: 'num' }, String(b.exec)), 'nowrap'),
         td('未辨識廣告主', el('span', { class: 'num' }, String(b.unidentified)), 'nowrap'),
         td('主要廣告主', top(b.advertisers, 5)),
@@ -64,6 +65,7 @@ export default async function stats() {
         { class: 'total' },
         td('媒體', el('strong', {}, '合計'), 'nowrap'),
         td('廣編', el('span', { class: 'num' }, String(t.sponsored)), 'nowrap'),
+        td('檔數', el('span', { class: 'num' }, String(t.campaigns ?? '')), 'nowrap'),
         td('高層專訪', el('span', { class: 'num' }, String(t.exec)), 'nowrap'),
         td('未辨識廣告主', el('span', { class: 'num' }, String(t.unidentified)), 'nowrap'),
         td('主要廣告主', top(t.advertisers, 5)),
@@ -71,11 +73,12 @@ export default async function stats() {
       )
     );
     holder.replaceChildren(
-      table(['媒體', '廣編', '高層專訪', '未辨識廣告主', '主要廣告主', '主要產業'], srcRows),
+      table(['媒體', '廣編', '檔數', '高層專訪', '未辨識廣告主', '主要廣告主', '主要產業'], srcRows),
+      el('p', { class: 'muted' }, '檔數：同一廣告主相隔 21 天內的廣編算一檔，只算認得出廣告主的。'),
       el('h3', {}, `廣告主 ${t.advertisers.length} 家`),
       t.advertisers.length
         ? table(
-            ['廣告主', '客戶', '產業', '篇數', '出現媒體'],
+            ['廣告主', '客戶', '產業', '篇數', '檔數', '出現媒體'],
             t.advertisers.slice(0, 500).map((a) =>
               el(
                 'tr',
@@ -84,6 +87,7 @@ export default async function stats() {
                 td('客戶', a.isClient ? '是' : '名單外', 'nowrap'),
                 td('產業', a.industry || '未分類', 'nowrap'),
                 td('篇數', el('span', { class: 'num' }, String(a.articles)), 'nowrap'),
+                td('檔數', el('span', { class: 'num' }, String(a.campaigns ?? '')), 'nowrap'),
                 td('出現媒體', a.sources.map((s) => names[s] || s).join('、'))
               )
             )

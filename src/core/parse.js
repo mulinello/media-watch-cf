@@ -79,6 +79,21 @@ export function cwByline(html) {
   return names.join('、');
 }
 
+// 今周刊文章頁作者旁的「XX 提供」欄（context__info-item--source）。廣編由整合傳播企劃製作署名，
+// 真正出資的企業寫在這一欄；自家攝影、圖庫不算。沒有時回 '-'，代表讀過、不必再讀
+const BT_SOURCE = /context__info-item--source["'][^>]*>([^<]{1,80})</i;
+const NOT_SPONSOR = /今周刊|今周|攝影|編輯|記者|圖庫|示意|AI ?生成|Shutterstock|Getty|達志|美聯社|路透|法新社|Unsplash|Pexels|Pixabay|Freepik|iStock|Canva/i;
+export const BT_SOURCE_DONE = /context__info-item--source[^>]*>[^<]*</i;
+export function btSponsor(html) {
+  const m = String(html || '').match(BT_SOURCE);
+  if (!m) return '-';
+  const s = norm(decode(m[1]))
+    .replace(/^(圖|圖片|照片|資料)?(來源|提供)[：:／/]\s*/, '')
+    .replace(/\s*提供$/, '')
+    .trim();
+  return !s || s.length > 40 || NOT_SPONSOR.test(s) ? '-' : s;
+}
+
 /** 只取作者與作者頁（讀完 head 時判斷要不要續讀內文用，比整份 parseArticle 省 CPU） */
 export function headAuthor(html) {
   const ld = ldArticle(html) || {};
@@ -112,6 +127,7 @@ export function parseArticle(html, source, signals) {
     summary,
     badge: detectBadge(html, source, signals),
     bodyMarks: signals.bodyMarks.filter((m) => body.includes(m)),
+    ...(source === 'bt' ? { sponsor: btSponsor(html) } : {}),
   };
 }
 
