@@ -160,6 +160,7 @@ export function parseFilters(sp, sourceIds) {
     from,
     to,
     corrected: sp.get('corrected') === '1',
+    archive: sp.get('archive') === '1',
     sort,
     page: int(sp.get('page'), 1, 1, MAX_PAGE),
     size: int(sp.get('size'), 50, 10, 200),
@@ -235,6 +236,8 @@ export function buildWhere(f, q) {
   if (f.to) where.push(`${day} <= ?`), args.push(f.to);
   if (f.idEq) where.push('a.id = ?'), args.push(f.idEq);
   if (f.corrected) where.push('a.id IN (SELECT article_id FROM overrides)');
+  // 風傳媒歷年專輯存檔預設不列；勾「含歷年存檔」或直接查單篇時才出現
+  if (!f.archive && !f.idEq) where.push('a.archive = 0');
   // 保險：D1 每句最多 100 個參數（另留給 LIMIT、OFFSET）
   if (args.length > MAX_PARAMS) throw Object.assign(new Error('搜尋條件太多，請減少關鍵字或篩選項目'), { status: 400 });
   return { sql: where.length ? where.join(' AND ') : '1=1', args };

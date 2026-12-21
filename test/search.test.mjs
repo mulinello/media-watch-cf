@@ -268,3 +268,12 @@ test('2026-12-21 復核：品牌專輯存檔判廣編但不寫帳本', () => {
   assert.equal(fresh.archive, false);
   assert.ok(fresh.advertisers.length >= 1);
 });
+
+test('風傳媒歷年專輯存檔預設不列，勾選或查單篇才出現', () => {
+  const base = buildWhere(parseFilters(new URLSearchParams(), ['storm']), parseQuery(''));
+  assert.match(base.sql, /a\.archive = 0/);
+  const on = buildWhere(parseFilters(new URLSearchParams('archive=1'), ['storm']), parseQuery(''));
+  assert.doesNotMatch(on.sql, /archive/);
+  const one = buildWhere({ ...parseFilters(new URLSearchParams(), ['storm']), idEq: 'x' }, parseQuery(''));
+  assert.doesNotMatch(one.sql, /archive/);
+});

@@ -64,6 +64,7 @@ function readState(param) {
     from: sp.get('from') || '',
     to: sp.get('to') || '',
     corrected: sp.get('corrected') === '1',
+    archive: sp.get('archive') === '1',
     sort: sp.get('sort') === 'score' ? 'score' : 'date',
     page: Math.min(Math.max(1, parseInt(sp.get('page'), 10) || 1), 50),
   };
@@ -81,6 +82,7 @@ function toParams(s, forApi) {
     if (s.range) sp.set('from', twDay(Number(s.range) - 1));
   } else sp.set('range', s.range);
   if (s.corrected) sp.set('corrected', '1');
+  if (s.archive) sp.set('archive', '1');
   if (s.sort !== 'date') sp.set('sort', s.sort);
   if (s.page > 1) sp.set('page', String(s.page));
   return sp;
@@ -137,6 +139,7 @@ export default async function search(ctx = {}) {
   const fClient = text('client', '提及客戶');
   const fAuthor = text('author', '作者（完整）');
   const fCorr = el('label', { class: 'search-check' }, el('input', { type: 'checkbox', checked: s.corrected ? true : null }), '只看人工更正');
+  const fArch = el('label', { class: 'search-check' }, el('input', { type: 'checkbox', checked: s.archive ? true : null }), '含風傳媒歷年專輯存檔');
   const fSort = el('select', { 'aria-label': '排序' }, opt('date', '日期新到舊', s.sort), opt('score', '判定分數高到低', s.sort));
   const clear = el('button', { type: 'button', class: 'btn' }, '清除條件');
   const status = el('span', { class: 'label', role: 'status' });
@@ -151,7 +154,7 @@ export default async function search(ctx = {}) {
   // 次要篩選收在「更多篩選」，有設定時按鈕上顯示幾項
   const more = el('div', { class: 'search-more' });
   const moreBtn = el('button', { type: 'button', class: 'btn', 'aria-expanded': 'false' });
-  const hiddenCount = () => [s.source.length, s.industry, s.advertiser, s.client, s.author, s.corrected, s.sort !== 'date'].filter(Boolean).length;
+  const hiddenCount = () => [s.source.length, s.industry, s.advertiser, s.client, s.author, s.corrected, s.archive, s.sort !== 'date'].filter(Boolean).length;
   let moreOpen = hiddenCount() > 0;
   const syncMore = () => {
     more.hidden = !moreOpen;
@@ -387,11 +390,13 @@ export default async function search(ctx = {}) {
   });
   fInd.addEventListener('change', () => ((s.industry = fInd.value), (s.page = 1), run()));
   fCorr.querySelector('input').addEventListener('change', (e) => ((s.corrected = e.target.checked), (s.page = 1), run()));
+  fArch.querySelector('input').addEventListener('change', (e) => ((s.archive = e.target.checked), (s.page = 1), run()));
   fSort.addEventListener('change', () => ((s.sort = fSort.value), run()));
   clear.addEventListener('click', () => {
     Object.assign(s, readState('verdict=' + DEFAULT_VERDICTS.join(',')));
     qInput.value = fAdv.value = fClient.value = fAuthor.value = fInd.value = '';
     fCorr.querySelector('input').checked = false;
+    fArch.querySelector('input').checked = false;
     fSort.value = 'date';
     run();
   });
@@ -438,7 +443,7 @@ export default async function search(ctx = {}) {
 
   more.append(
     el('div', { class: 'filters' }, el('span', { class: 'label search-k' }, '媒體'), mediaSeg),
-    el('div', { class: 'filters' }, el('span', { class: 'label search-k' }, '條件'), fInd, fAdv, fClient, fAuthor, fCorr, fSort, el('span', { class: 'spacer' }), clear)
+    el('div', { class: 'filters' }, el('span', { class: 'label search-k' }, '條件'), fInd, fAdv, fClient, fAuthor, fCorr, fArch, fSort, el('span', { class: 'spacer' }), clear)
   );
   syncMore();
   return el(
