@@ -141,7 +141,9 @@ const bw = {
     // 游標只在抓到文章後前進（見 probes.js recordProbes），中間沒抓到的編號進待補清單回頭重探。
     const cur = (await rt.db.getState('cursor:bw-indep'))?.id || s.indepSeedId;
     const homeIds = new Set([...items.values()].map((i) => i.pid).filter(Boolean));
-    const top = Math.max(cur, maxIndep) + s.indepProbeMax;
+    // 首頁上離游標太遠的編號（另一個系列）不拿來決定探測範圍
+    const jump = rt.settings.probe?.maxJump || 500;
+    const top = Math.max(cur, maxIndep <= cur + jump ? maxIndep : 0) + s.indepProbeMax;
     for (const id of frontierIds({ cursor: cur, top, cap: s.indepFrontierMax || 40 })) {
       if (homeIds.has(id)) continue;
       items.set(`probe:${id}`, { url: `https://www.businessweekly.com.tw/${s.indepChannels[0]}/indep/${id}`, source: 'bw', probe: 'bw-indep', pid: id });
