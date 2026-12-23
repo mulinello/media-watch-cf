@@ -514,6 +514,9 @@ ul.campaigns ul.plain { padding-left: var(--sp-3); }
 .desk { display: grid; grid-template-columns: minmax(0, 320px) minmax(0, 1fr); gap: var(--sp-5); align-items: start; }
 .desk-side > .label { margin: 0 0 var(--sp-2); }
 .desk-side input[type="search"] { flex: 1 1 auto; max-width: none; min-height: 36px; padding: 0 var(--sp-2); font: inherit; border: 1px solid var(--c-line-strong); border-radius: var(--r-2); background: var(--c-surface); }
+/* 分級分段鈕：文字與家數同一行；欄寬放不下四格時改兩列 */
+.desk-side .seg { display: grid; grid-template-columns: repeat(4, auto); width: 100%; box-sizing: border-box; }
+.desk-side .seg button { justify-content: center; gap: var(--sp-1); padding: 0 var(--sp-2); text-align: center; white-space: nowrap; }
 .desk-list { background: var(--c-surface); border-top: 2px solid var(--c-ink); }
 .grp { border-bottom: 1px solid var(--c-line); }
 .grp-head { all: unset; box-sizing: border-box; cursor: pointer; display: flex; align-items: center; gap: var(--sp-2); width: 100%; padding: var(--sp-2) var(--sp-3); color: var(--c-ink); }
@@ -555,6 +558,12 @@ textarea.field { padding: var(--sp-2); line-height: var(--lh); resize: vertical;
   .desk { grid-template-columns: minmax(0, 260px) minmax(0, 1fr); gap: var(--sp-4); }
   .span-6 { grid-column: span 12; }
 }
+@media (min-width: 768px) and (max-width: 1179px) {
+  .desk-side .seg { grid-template-columns: repeat(2, 1fr); }
+  .desk-side .seg button:nth-child(n + 3) { border-top: 1px solid var(--c-line); }
+}
+html[data-type-scale="large"] .desk-side .seg { grid-template-columns: repeat(2, 1fr); }
+html[data-type-scale="large"] .desk-side .seg button:nth-child(n + 3) { border-top: 1px solid var(--c-line); }
 @media (max-width: 767px) {
   .desk { grid-template-columns: minmax(0, 1fr); }
   .desk.has-detail .desk-side { order: 2; }
