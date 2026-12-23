@@ -226,7 +226,7 @@ try {
   });
   const nomo = as('nomowho@gmail.com'); // 業務，企整
   const s2 = as('demo-s2@example.com'); // 業務，公傳
-  const kuo = as('kuo.placeholder@example.com'); // 副總經理，企整
+  const kuo = as('roseline0126@gmail.com'); // 副總經理，企整
   const dvp = as('demo-vp@example.com'); // 副總經理，公傳
   const yeh = as('yeh.placeholder@example.com'); // 總經理
   assert.equal((await post('/api/users', { email: 'gm-qz@example.com', name: '同部門總經理', role: 'gm', dept: '企整' })).status, 200);
